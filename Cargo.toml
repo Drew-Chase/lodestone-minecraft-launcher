@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Vendored upstream crates. They are patched copies, not code this repo owns, so fmt and clippy skip them.
+exclude = ["vendor"]
+
+# Local patches to winit 0.30.13 and window_clipboard 0.5.1. See vendor/README.md before changing these.
+[patch.crates-io]
+winit = { path = "vendor/winit" }
+window_clipboard = { path = "vendor/window_clipboard" }
 
 [workspace.dependencies]
 tracing = { version = "0.1", features = ["max_level_trace"] }
