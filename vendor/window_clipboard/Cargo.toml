@@ -8,6 +8,8 @@
 # If you are reading this file be aware that the original Cargo.toml
 # will likely look very different (and much more reasonable).
 # See Cargo.toml.orig for the original contents.
+#
+# Lodestone patch: on Wayland, use winit's clipboard when winit runs there. See ../README.md.
 
 [package]
 edition = "2021"
@@ -39,7 +41,7 @@ default = [
     "x11",
     "wayland",
 ]
-wayland = ["clipboard_wayland"]
+wayland = ["clipboard_wayland", "dep:winit", "winit/wayland"]
 x11 = ["clipboard_x11"]
 
 [lib]
@@ -77,6 +79,11 @@ optional = true
 
 [target.'cfg(all(unix, not(any(target_os="macos", target_os="android", target_os="emscripten", target_os="ios", target_os="redox"))))'.dependencies.clipboard_x11]
 version = "0.4.2"
+optional = true
+
+[target.'cfg(all(unix, not(any(target_os="macos", target_os="android", target_os="emscripten", target_os="ios", target_os="redox"))))'.dependencies.winit]
+version = "0.30"
+default-features = false
 optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.clipboard_macos]

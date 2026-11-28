@@ -25,7 +25,19 @@ pub unsafe fn connect<W: HasDisplayHandle>(
     let clipboard = match window.display_handle()?.as_raw() {
         #[cfg(feature = "wayland")]
         RawDisplayHandle::Wayland(handle) => {
-            Box::new(wayland::Clipboard::connect(handle.display.as_ptr())) as _
+            // Winit binds this display's data device for file drops, and Hyprland sends the
+            // selection to only one data device per client. A second device, as
+            // `clipboard_wayland` binds, would never receive a paste, so use winit's clipboard
+            // whenever winit runs its event loop on this display.
+            match winit::platform::wayland::Clipboard::for_display(handle.display) {
+                Some(clipboard) => {
+                    Box::new(WinitWayland(clipboard)) as Box<dyn ClipboardProvider>
+                }
+                None => {
+                    Box::new(wayland::Clipboard::connect(handle.display.as_ptr()))
+                        as Box<dyn ClipboardProvider>
+                }
+            }
         }
         #[cfg(feature = "x11")]
         RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_) => {
@@ -35,6 +47,21 @@ pub unsafe fn connect<W: HasDisplayHandle>(
     };
 
     Ok(clipboard)
+}
+
+/// Winit's clipboard on a Wayland display. It holds text on the regular selection only.
+#[cfg(feature = "wayland")]
+struct WinitWayland(winit::platform::wayland::Clipboard);
+
+#[cfg(feature = "wayland")]
+impl ClipboardProvider for WinitWayland {
+    fn read(&self) -> Result<String, Box<dyn Error>> {
+        self.0.load_text().map_err(Box::from)
+    }
+
+    fn write(&mut self, contents: String) -> Result<(), Box<dyn Error>> {
+        self.0.store_text(contents).map_err(Box::from)
+    }
 }
 
 #[cfg(feature = "wayland")]
