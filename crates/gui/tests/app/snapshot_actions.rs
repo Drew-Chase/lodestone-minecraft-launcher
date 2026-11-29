@@ -35,6 +35,7 @@ fn row(name: &str, source: Option<ModSource>) -> Row {
         source,
         update: None,
         library: false,
+        duplicate: false,
     }
 }
 

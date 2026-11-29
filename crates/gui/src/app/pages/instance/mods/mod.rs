@@ -34,12 +34,14 @@ use crate::app::shared_library::ModSource;
 use crate::app::theme::{color, fonts};
 
 /// The active filter: a case-insensitive match on name or author, the updates chip, which narrows the list to the mods
-/// the platforms have a newer release for, and the disabled chip, which narrows it to the mods that are switched off.
+/// the platforms have a newer release for, the disabled chip, which narrows it to the mods that are switched off, and
+/// the duplicates chip, which narrows it to the mods that share a mod id with another jar in the folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModFilter {
     pub query: String,
     pub updates_only: bool,
     pub disabled_only: bool,
+    pub duplicates_only: bool,
 }
 
 impl ModFilter {
@@ -48,6 +50,7 @@ impl ModFilter {
         let entry = &row.file;
         (!self.updates_only || row.update.is_some())
             && (!self.disabled_only || !entry.enabled)
+            && (!self.duplicates_only || row.duplicate)
             && (self.query.is_empty()
                 || contains_ignore_case(&entry.name, &self.query)
                 || entry.author.as_deref().is_some_and(|author| contains_ignore_case(author, &self.query)))
@@ -59,7 +62,8 @@ fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
 }
 
 /// One mod in the list: its jar, the platform source it was installed from when that is known, the newer release the
-/// platform has when there is one, and whether another mod in the folder depends on it.
+/// platform has when there is one, whether another mod in the folder depends on it, and whether another jar in the
+/// folder declares the same mod id.
 #[derive(Debug)]
 pub struct Row {
     pub file: ModFile,
@@ -67,6 +71,9 @@ pub struct Row {
     pub update: Option<ContentVersion>,
     /// Whether another mod in the folder names this one as a dependency, which makes it a library.
     pub library: bool,
+    /// Whether another jar in the folder declares this mod's id, whatever its version or file name. Every copy is a
+    /// duplicate, switched off or not.
+    pub duplicate: bool,
 }
 
 /// The Mods tab's state.
@@ -119,6 +126,16 @@ fn libraries_of(mods: &[ModFile]) -> HashSet<String> {
         .collect()
 }
 
+/// The mod ids that more than one jar in `mods` declares. Only the id counts, so versions and file names do not matter,
+/// and a jar that declares no id is never a duplicate.
+fn duplicated_ids(mods: &[ModFile]) -> HashSet<String> {
+    let mut copies: HashMap<&str, usize> = HashMap::new();
+    for id in mods.iter().filter_map(|file| file.id.as_deref()) {
+        *copies.entry(id).or_default() += 1;
+    }
+    copies.into_iter().filter(|&(_, count)| count > 1).map(|(id, _)| id.to_string()).collect()
+}
+
 /// Messages the Mods tab handles, or passes to the root.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -128,6 +145,8 @@ pub enum Message {
     Updates(bool),
     /// The disabled chip was pressed. `true` narrows the list to the mods that are switched off.
     Disabled(bool),
+    /// The duplicates chip was pressed. `true` narrows the list to the mods that share a mod id with another jar.
+    Duplicates(bool),
     /// Update all was pressed. The root installs every newer release, one mod after another.
     UpdateAll,
     /// Snapshot was pressed. The root saves every mod the instance holds, so a rollback can put them back.
@@ -156,11 +175,13 @@ impl State {
         self.sources.retain(|file_name, _| present.contains(file_name));
         self.updates.retain(|file_name, _| present.contains(file_name));
         let libraries = libraries_of(&mods);
+        let duplicates = duplicated_ids(&mods);
         self.rows = mods
             .into_iter()
             .map(|file| {
                 let library = file.id.as_ref().is_some_and(|id| libraries.contains(id));
-                self.joined(file, library)
+                let duplicate = file.id.as_ref().is_some_and(|id| duplicates.contains(id));
+                self.joined(file, library, duplicate)
             })
             .collect();
         self.refilter();
@@ -423,6 +444,10 @@ impl State {
                 self.filter.disabled_only = disabled_only;
                 self.filter_changed()
             }
+            Message::Duplicates(duplicates_only) => {
+                self.filter.duplicates_only = duplicates_only;
+                self.filter_changed()
+            }
             // The root renames the jar, and the row follows once the rename lands.
             Message::Toggle { .. } => Task::none(),
             Message::Hover { file_name, hovered } => {
@@ -454,13 +479,15 @@ impl State {
         }
     }
 
-    /// The row for `file`, joined to what is known of it. `library` says whether another mod in the folder depends on it.
-    fn joined(&self, file: ModFile, library: bool) -> Row {
+    /// The row for `file`, joined to what is known of it. `library` says whether another mod in the folder depends on it,
+    /// and `duplicate` whether another jar in the folder declares its id.
+    fn joined(&self, file: ModFile, library: bool, duplicate: bool) -> Row {
         Row {
             source: self.sources.get(&file.file_name).cloned(),
             update: self.updates.get(&file.file_name).cloned(),
             file,
             library,
+            duplicate,
         }
     }
 
@@ -490,6 +517,11 @@ impl State {
     /// How many mods are switched off.
     fn disabled_count(&self) -> usize {
         self.rows.iter().filter(|row| !row.file.enabled).count()
+    }
+
+    /// How many mods share a mod id with another jar in the folder.
+    fn duplicate_count(&self) -> usize {
+        self.rows.iter().filter(|row| row.duplicate).count()
     }
 
     /// The file names of the mods Update all installs, in list order: each one with a newer release, a recorded source to

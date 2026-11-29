@@ -43,6 +43,7 @@ fn row(update: bool, source: bool) -> Row {
             dependencies: Vec::new(),
         }),
         library: false,
+        duplicate: false,
     }
 }
 

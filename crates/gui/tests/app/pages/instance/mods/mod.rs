@@ -415,3 +415,80 @@ fn update_all_takes_the_mods_with_a_release_and_a_source_that_are_not_busy() {
     state.set_busy("sodium.jar", true);
     assert_eq!(state.updatable(), ["lithium.jar"], "a mod whose action is in flight is left out");
 }
+
+/// A copy of the mod `name`, which declares the id `id` at `version`, under the file name given.
+fn copy(file_name: &str, name: &str, id: &str, version: &str, enabled: bool) -> ModFile {
+    ModFile {
+        version: Some(version.to_string()),
+        ..named(file_name, name, id, enabled, &[])
+    }
+}
+
+#[test]
+fn jars_sharing_a_mod_id_are_duplicates_whatever_their_versions_and_names() {
+    let mut state = State::default();
+    state.set_mods(vec![
+        copy("sodium-0.5.3.jar", "Sodium", "sodium", "0.5.3", true),
+        copy("Sodium manual copy.jar", "Sodium (manual)", "sodium", "0.5.8", true),
+        copy("sodium-0.4.jar.disabled", "Sodium", "sodium", "0.4", false),
+        named("lithium.jar", "Lithium", "lithium", true, &[]),
+    ]);
+    assert_eq!(
+        state.rows().iter().map(|row| row.duplicate).collect::<Vec<_>>(),
+        [true, true, true, false],
+        "every copy of Sodium is a duplicate, switched off or not, and Lithium is alone"
+    );
+    assert_eq!(state.duplicate_count(), 3);
+}
+
+#[test]
+fn a_jar_that_declares_no_id_is_never_a_duplicate() {
+    let mut state = State::default();
+    state.set_mods(vec![entry("one.jar", "One", None, true), entry("two.jar", "Two", None, true)]);
+    assert_eq!(state.duplicate_count(), 0, "two jars that declare no id share none");
+}
+
+#[test]
+fn the_duplicates_chip_narrows_the_list_to_the_mods_sharing_an_id() {
+    let mut state = State::default();
+    state.set_mods(vec![
+        named("lithium.jar", "Lithium", "lithium", true, &[]),
+        copy("sodium.jar", "Sodium", "sodium", "0.5.3", true),
+        copy("sodium-manual.jar", "Sodium (manual)", "sodium", "0.5.8", true),
+    ]);
+    let _ = state.update(Message::Duplicates(true));
+    assert_eq!(visible_names(&state), ["Sodium", "Sodium (manual)"]);
+
+    let _ = state.update(Message::Query("lith".to_string()));
+    assert!(state.visible.is_empty(), "the chip and the text both have to pass");
+
+    let _ = state.update(Message::Query(String::new()));
+    let _ = state.update(Message::Duplicates(false));
+    assert_eq!(visible_names(&state), ["Lithium", "Sodium", "Sodium (manual)"]);
+}
+
+#[test]
+fn a_switched_off_copy_is_still_a_duplicate() {
+    let mut state = State::default();
+    state.set_mods(vec![
+        copy("sodium.jar", "Sodium", "sodium", "0.5.3", true),
+        copy("sodium-manual.jar", "Sodium (manual)", "sodium", "0.5.8", true),
+    ]);
+    state.renamed("sodium-manual.jar", "sodium-manual.jar.disabled", false);
+    assert!(state.row("sodium-manual.jar.disabled").is_some_and(|row| row.duplicate));
+    assert_eq!(state.duplicate_count(), 2, "the copy a switch leaves behind still shares the id");
+}
+
+#[test]
+fn a_rescan_that_leaves_one_copy_ends_the_duplicate() {
+    let mut state = State::default();
+    state.set_mods(vec![
+        copy("sodium.jar", "Sodium", "sodium", "0.5.3", true),
+        copy("sodium-manual.jar", "Sodium (manual)", "sodium", "0.5.8", true),
+    ]);
+    assert_eq!(state.duplicate_count(), 2);
+
+    state.set_mods(vec![copy("sodium.jar", "Sodium", "sodium", "0.5.3", true)]);
+    assert_eq!(state.duplicate_count(), 0, "a lone copy is no duplicate, so the chip has nothing to show");
+    assert!(state.row("sodium.jar").is_some_and(|row| !row.duplicate));
+}

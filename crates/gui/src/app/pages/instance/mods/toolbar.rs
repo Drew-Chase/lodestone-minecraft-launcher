@@ -47,6 +47,17 @@ impl State {
                 Message::Disabled(!self.filter.disabled_only),
             ));
         }
+        // The Duplicates chip changes no mod either, so a locked instance keeps it. It shows while a mod shares its id with
+        // another jar, and stays while it is on, as the Disabled chip does.
+        let duplicates = self.duplicate_count();
+        if duplicates > 0 || self.filter.duplicates_only {
+            bar = bar.push(filter_chip(
+                lang::t("instance.mods.duplicates_filter"),
+                self.filter.duplicates_only,
+                duplicates,
+                Message::Duplicates(!self.filter.duplicates_only),
+            ));
+        }
         // A locked instance cannot install the newer releases the chip counts, so the chip and Update all are left out
         // while it is locked.
         if !self.locked {
