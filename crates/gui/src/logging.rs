@@ -29,8 +29,12 @@ const WAIT_LIMIT: Duration = Duration::from_secs(2);
 /// Roll a log file once it grows past this many bytes.
 const MAX_BYTES: u64 = 1024 * 1024 * 1024; // 1 GB
 
-/// Log file names, ordered to match the [`Target`] indices below.
-const LOG_FILES: [&str; 4] = ["debug.log", "latest.log", "error.log", "logs.ndjson"];
+/// Log file names, ordered to match the [`target`] indices below.
+const LOG_FILES: [&str; 3] = ["debug.log", "latest.log", "error.log"];
+
+/// The JSON copy of `debug.log` that earlier builds wrote. Nothing writes it now, and every event in it is in `debug.log`, so a
+/// leftover copy is removed at launch.
+const RETIRED_JSON_LOG: &str = "logs.ndjson";
 
 /// Crates whose own logging is too heavy to keep at every level, with the most each may write. They keep their warnings
 /// and errors. iced_winit prints the window's settings at INFO with `{:#?}`, the 512px icon's pixels included: a million
@@ -39,7 +43,11 @@ const LOG_FILES: [&str; 4] = ["debug.log", "latest.log", "error.log", "logs.ndjs
 /// 130,000 lines in a short session, and each line is formatted on the thread that logs it, often the UI thread.
 /// cosmic-text writes a line for every word and every run it shapes: opening a 900 KB log in the Files tab's editor wrote
 /// 1.75 million of them, which held the UI thread for about twenty seconds where the shaping itself takes a fifth of one.
-const QUIET_TARGETS: [(&str, LevelFilter); 9] = [
+/// The last six entries are the heaviest DEBUG and TRACE lines of one launcher session: iced_graphics wrote a TRACE line for
+/// every paragraph it laid out (75,000 lines, 9 MB), iced_wgpu a DEBUG line for every image and SVG it uploaded (8,200), reqwest
+/// and hyper a TRACE line for every retry and connection (10,400), mio a TRACE line for every poll (860), and sqlx a DEBUG line
+/// for every statement (231).
+const QUIET_TARGETS: [(&str, LevelFilter); 15] = [
     ("iced_winit", LevelFilter::WARN),
     ("cosmic_text", LevelFilter::INFO),
     ("wgpu_core", LevelFilter::INFO),
@@ -49,6 +57,12 @@ const QUIET_TARGETS: [(&str, LevelFilter); 9] = [
     ("h2", LevelFilter::INFO),
     ("hyper_util", LevelFilter::INFO),
     ("inotify", LevelFilter::INFO),
+    ("iced_graphics", LevelFilter::INFO),
+    ("iced_wgpu", LevelFilter::INFO),
+    ("reqwest", LevelFilter::INFO),
+    ("hyper", LevelFilter::INFO),
+    ("mio", LevelFilter::INFO),
+    ("sqlx", LevelFilter::INFO),
 ];
 
 /// The filter of a log destination that keeps `level` and above, with the [`QUIET_TARGETS`] held to their own limit.
@@ -63,31 +77,29 @@ mod target {
     pub const DEBUG: usize = 0;
     pub const LATEST: usize = 1;
     pub const ERROR: usize = 2;
-    pub const JSON: usize = 3;
-    /// Console output, which goes to stdout rather than a file.
-    pub const CONSOLE: usize = 4;
+    /// Console output, which goes to stdout rather than a file. The writer checks for it before it indexes the files.
+    pub const CONSOLE: usize = 3;
 }
 
-/// Shared, mutex-guarded state backing every log layer.
+/// State backing every log layer, owned by the writer thread.
 ///
-/// All four destination files share one lock so that a size-triggered roll
-/// archives them together into a single snapshot.
+/// All three destination files roll together, so a size-triggered roll
+/// archives them as one snapshot.
 struct RollingLogs {
     dir: PathBuf,
-    files: [File; 4],
-    sizes: [u64; 4],
+    files: [File; 3],
+    sizes: [u64; 3],
 }
 
 impl RollingLogs {
-    /// Open (truncating) all four log files in `dir`, ready for a fresh launch.
+    /// Open (truncating) all three log files in `dir`, ready for a fresh launch.
     fn open(dir: PathBuf) -> io::Result<Self> {
         let files = [
             fresh_file(&dir, LOG_FILES[0])?,
             fresh_file(&dir, LOG_FILES[1])?,
             fresh_file(&dir, LOG_FILES[2])?,
-            fresh_file(&dir, LOG_FILES[3])?,
         ];
-        Ok(Self { dir, files, sizes: [0; 4] })
+        Ok(Self { dir, files, sizes: [0; 3] })
     }
 
     /// Append `buf` to one destination file, rolling everything if it crosses
@@ -265,17 +277,12 @@ impl<'a> MakeWriter<'a> for LogWriter {
 /// Initialise tracing with rolling, multi-level file logs plus console output.
 ///
 /// Writes a `logs/` directory in the launcher's config folder containing:
-/// - `debug.log`  — every level (TRACE..=ERROR), human readable
+/// - `debug.log`  — DEBUG and above, human readable; the crates in [`QUIET_TARGETS`] keep their own limits
 /// - `latest.log` — INFO and above
 /// - `error.log`  — ERROR only
-/// - `logs.ndjson` — same content as `debug.log`, structured as newline-delimited JSON
-///
-/// Log events from the webview frontend flow through here too: the `log`
-/// Tauri command (see `lib.rs`) re-emits them as `tracing` events under the
-/// `frontend` target, so they land in the same files as the Rust-side logs.
 ///
 /// Existing logs are archived on every launch, and any file that grows past
-/// 50 MB triggers a roll. A roll snapshots all four files into
+/// 1 GB triggers a roll. A roll snapshots all three files into
 /// `logs/{YYYY-MM-DD}.{ms-past-midnight}.tar.xz` using LZMA2 "Ultra"
 /// compression, then truncates them.
 pub fn setup_logging() -> color_eyre::Result<()> {
@@ -285,6 +292,8 @@ pub fn setup_logging() -> color_eyre::Result<()> {
     if has_existing_logs(&dir) {
         archive(&dir, Take::Move)?;
     }
+    // Earlier builds also wrote a JSON copy of debug.log. Nothing reads or writes it now, so a leftover copy goes.
+    let _ = fs::remove_file(dir.join(RETIRED_JSON_LOG));
 
     install_crash_report(dir.clone());
     let logs = RollingLogs::open(dir.clone())?;
@@ -298,7 +307,7 @@ pub fn setup_logging() -> color_eyre::Result<()> {
         .with_ansi(false)
         .with_thread_names(true)
         .with_writer(LogWriter::new(&queue, target::DEBUG))
-        .with_filter(level_filter(LevelFilter::TRACE));
+        .with_filter(level_filter(LevelFilter::DEBUG));
 
     let latest_layer = fmt::layer()
         .with_ansi(false)
@@ -312,12 +321,6 @@ pub fn setup_logging() -> color_eyre::Result<()> {
         .with_writer(LogWriter::new(&queue, target::ERROR))
         .with_filter(level_filter(LevelFilter::ERROR));
 
-    let json_layer = fmt::layer()
-        .json()
-        .with_thread_names(true)
-        .with_writer(LogWriter::new(&queue, target::JSON))
-        .with_filter(level_filter(LevelFilter::TRACE));
-
     let console_filter = if cfg!(debug_assertions) { LevelFilter::DEBUG } else { LevelFilter::INFO };
     let console_layer = fmt::layer()
         .with_thread_names(true)
@@ -328,7 +331,6 @@ pub fn setup_logging() -> color_eyre::Result<()> {
         .with(debug_layer)
         .with(latest_layer)
         .with(error_layer)
-        .with(json_layer)
         .with(console_layer)
         .with(perf::layer())
         .init();

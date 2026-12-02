@@ -56,7 +56,7 @@ iced_anim = { version = "0.3.1", features = ["derive"] }
 
 # Logging
 tracing = { workspace = true }
-tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 
 color-eyre = { version = "0.6.5", features = ["tracing-error", "track-caller"] }

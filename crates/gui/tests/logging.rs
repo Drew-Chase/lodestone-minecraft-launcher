@@ -1,6 +1,7 @@
 //! The writer thread: lines reach the files in order, and a full queue drops and counts them.
 
 use super::*;
+use tracing::Level;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("lodestone-logging-{name}-{}", std::process::id()));
@@ -61,4 +62,16 @@ fn a_full_queue_drops_and_counts_lines() {
         sink.write_all(b"line\n").expect("the write never fails");
     }
     assert_eq!(dropped_lines() - before, 3);
+}
+
+#[test]
+fn the_file_logs_keep_debug_but_not_trace_or_a_chatty_crate_past_its_limit() {
+    let filter = level_filter(LevelFilter::DEBUG);
+    assert!(filter.would_enable("lodestone_launcher::app", &Level::DEBUG));
+    assert!(!filter.would_enable("lodestone_launcher::app", &Level::TRACE));
+    assert!(!filter.would_enable("reqwest::retry", &Level::DEBUG));
+    assert!(filter.would_enable("reqwest::retry", &Level::INFO));
+    assert!(!filter.would_enable("iced_graphics::text::paragraph", &Level::TRACE));
+    assert!(!filter.would_enable("sqlx::query", &Level::DEBUG));
+    assert!(filter.would_enable("iced_wgpu::window::compositor", &Level::INFO));
 }
