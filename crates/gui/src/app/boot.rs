@@ -47,6 +47,19 @@ impl LodestoneLauncher {
         };
         app.library.set_hero_rule(app.settings_values.hero);
         let mut tasks = vec![id.map(LodestoneAppMessage::WindowCreation)];
+        // The folders the launcher names exist from the start, so the setup wizard's rows open real folders. The disk work runs
+        // on the blocking pool.
+        let folders = app.paths.clone();
+        tasks.push(
+            Task::future(async move {
+                match tokio::task::spawn_blocking(move || folders.create_folders()).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => warn!("Making the launcher's folders failed: {error}"),
+                    Err(error) => warn!("Making the launcher's folders failed: {error}"),
+                }
+            })
+            .discard(),
+        );
         // TEMPORARY library-view verification — env-gated: boots the Library
         // into `compact` or `table` so each view can be screenshotted.
         if let Some(view) = std::env::var_os("LODESTONE_LIBRARY_VIEW") {

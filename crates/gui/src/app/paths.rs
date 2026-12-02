@@ -5,6 +5,8 @@
 //! libraries, the asset index and objects, extracted natives and log configs.
 
 use std::ffi::OsStr;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -88,6 +90,14 @@ impl LauncherPaths {
     /// The launcher's data root, which holds the folders below.
     pub fn root(&self) -> PathBuf {
         self.root.clone()
+    }
+
+    /// Makes the folders the launcher names before anything writes to them: the data root, the instances and the cache. The
+    /// logs folder is made when logging starts. A folder that exists is left as it is.
+    pub fn create_folders(&self) -> io::Result<()> {
+        fs::create_dir_all(self.root())?;
+        fs::create_dir_all(self.instances())?;
+        fs::create_dir_all(self.cache())
     }
 
     /// The folder saved skins live in: `<root>/skins`.

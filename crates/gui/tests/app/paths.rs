@@ -119,3 +119,20 @@ fn a_root_change_keeps_the_logs_and_cache_the_user_chose() {
     let moved = paths.with_root("/mnt/data");
     assert_eq!(moved.logs_chosen(), Some(Path::new("/var/log/lodestone")));
 }
+
+#[test]
+fn the_data_folders_are_made_and_left_alone_once_they_exist() {
+    let root = std::env::temp_dir().join(format!("lodestone-paths-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let paths = LauncherPaths::new(root.clone()).with_cache(Some(root.join("cache")));
+
+    paths.create_folders().expect("the folders are made");
+    assert!(root.join("instances").is_dir());
+    assert!(root.join("cache").is_dir());
+
+    let kept = root.join("instances").join("keep.txt");
+    std::fs::write(&kept, b"keep").expect("a file");
+    paths.create_folders().expect("a second call changes nothing");
+    assert_eq!(std::fs::read(&kept).expect("the file stays"), b"keep");
+    let _ = std::fs::remove_dir_all(&root);
+}
