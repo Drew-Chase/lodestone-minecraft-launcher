@@ -8,6 +8,7 @@ Two patched copies of crates the launcher's windowing stack builds on. The root 
 - Applied: every source hunk of [rust-windowing/winit#4729](https://github.com/rust-windowing/winit/pull/4729), head `7a962fd`. Its two commits are `a4d60d8` (file drops) and `7a962fd` (clipboard on the same data device). The PR's `Cargo.toml` hunk went in by hand: `percent-encoding` joins the `wayland` feature.
 - What it adds on Wayland: `HoveredFile`, `HoveredFileCancelled` and `DroppedFile` for files dragged onto a window, and `platform::wayland::Clipboard`.
 - Why both commits: winit binds one `wl_data_device` per seat for drops. Hyprland's `dataDeviceForClient` returns the first device a client created (checked in the 0.57.2 source), so a second device, such as the one `clipboard_wayland` binds for iced, would never receive a paste. Sharing winit's device avoids that.
+- Local change, not from PR #4729: the two `create_window` spans no longer record `window_attributes`. Their Debug form holds the 512px window icon's pixels, which wrote about 7 MB to `debug.log` per launch. It goes with the rest of this section.
 
 ## window_clipboard 0.5.1
 

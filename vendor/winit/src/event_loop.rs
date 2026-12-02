@@ -305,11 +305,8 @@ impl<T> EventLoop<T> {
     #[deprecated = "use `ActiveEventLoop::create_window` instead"]
     #[inline]
     pub fn create_window(&self, window_attributes: WindowAttributes) -> Result<Window, OsError> {
-        let _span = tracing::debug_span!(
-            "winit::EventLoop::create_window",
-            window_attributes = ?window_attributes
-        )
-        .entered();
+        // The attributes are not recorded: their Debug form holds the window icon's pixels, which filled the logs.
+        let _span = tracing::debug_span!("winit::EventLoop::create_window").entered();
 
         let window =
             platform_impl::Window::new(&self.event_loop.window_target().p, window_attributes)?;
@@ -376,11 +373,8 @@ impl ActiveEventLoop {
     ///   see the web platform module for more information.
     #[inline]
     pub fn create_window(&self, window_attributes: WindowAttributes) -> Result<Window, OsError> {
-        let _span = tracing::debug_span!(
-            "winit::ActiveEventLoop::create_window",
-            window_attributes = ?window_attributes
-        )
-        .entered();
+        // The attributes are not recorded: their Debug form holds the window icon's pixels, which filled the logs.
+        let _span = tracing::debug_span!("winit::ActiveEventLoop::create_window").entered();
 
         let window = platform_impl::Window::new(&self.p, window_attributes)?;
         Ok(Window { window })
