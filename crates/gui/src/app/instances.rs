@@ -343,7 +343,7 @@ impl LodestoneLauncher {
         match result {
             Ok(()) => Task::none(),
             Err(error) => {
-                warn!("Opening the instance folder failed: {error}");
+                warn!("Opening the folder failed: {error}");
                 self.alerts
                     .show(Alert::error(lang::t_with("common.open_failed", &[("error", error.as_str())])))
                     .discard()

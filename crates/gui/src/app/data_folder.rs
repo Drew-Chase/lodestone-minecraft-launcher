@@ -305,7 +305,7 @@ impl LodestoneLauncher {
     /// A folder row's button was pressed: the folder opens, or it is changed, or it goes back to its default.
     pub(super) fn folder_message(&mut self, kind: FolderKind, action: FolderAction) -> Task<LodestoneAppMessage> {
         match action {
-            FolderAction::Open => super::instances::reveal_folder(self.folder_path(kind)),
+            FolderAction::Open => open_folder(self.folder_path(kind)),
             FolderAction::Change => self.choose_folder(kind),
             FolderAction::Reset => self.reset_folder(kind),
         }
@@ -483,6 +483,31 @@ pub async fn pick_folder() -> Option<PathBuf> {
         .pick_folder()
         .await
         .map(|folder| folder.path().to_path_buf())
+}
+
+/// Makes `folder` and any missing parents, so a folder the launcher names before anything writes to it can be opened. A file in
+/// its place is an error.
+fn make_folder(folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|error| format!("creating {}: {error}", folder.display()))
+}
+
+/// Opens a folder row's folder in the file manager, making it first when it is missing. Runs on the blocking pool; a failure
+/// returns as `FolderOpened`.
+fn open_folder(folder: PathBuf) -> Task<LodestoneAppMessage> {
+    Task::perform(
+        async move {
+            match tokio::task::spawn_blocking(move || {
+                make_folder(&folder)?;
+                open::that_detached(&folder).map_err(|error| error.to_string())
+            })
+            .await
+            {
+                Ok(result) => result,
+                Err(error) => Err(error.to_string()),
+            }
+        },
+        LodestoneAppMessage::FolderOpened,
+    )
 }
 
 #[cfg(test)]

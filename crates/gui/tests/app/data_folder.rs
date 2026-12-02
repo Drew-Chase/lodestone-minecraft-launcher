@@ -168,3 +168,17 @@ fn a_folder_choice_that_is_saved_leaves_the_files_in_the_new_folder() {
     assert!(!from.exists());
     let _ = fs::remove_dir_all(&to);
 }
+
+#[test]
+fn a_folder_is_made_before_it_opens_and_a_file_in_its_place_is_refused() {
+    let root = scratch("make-folder");
+    let nested = root.join("instances").join("deep");
+    make_folder(&nested).expect("the nested folder is made");
+    assert!(nested.is_dir());
+    make_folder(&nested).expect("a folder that exists is fine");
+
+    let file = root.join("notes.txt");
+    fs::write(&file, b"notes").expect("a file");
+    assert!(make_folder(&file).is_err(), "a file in the folder's place is an error");
+    let _ = fs::remove_dir_all(&root);
+}
