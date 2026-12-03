@@ -219,8 +219,8 @@ fn layer_column<'a>(layers: Layers) -> Element<'a, Message> {
 /// The pose choices beside the viewer: an icon for each, named on hover.
 fn pose_column<'a>(pose: Pose) -> Element<'a, Message> {
     let choices = [
-        (Pose::Stand, Icon::lucide().person_standing(), lang::t("skins.pose_stand")),
-        (Pose::Arms, Icon::lucide().accessibility(), lang::t("skins.pose_arms")),
+        (Pose::Stand, Icon::lucide().person(), lang::t("skins.pose_stand")),
+        (Pose::Arms, Icon::lucide().person_arms_spread(), lang::t("skins.pose_arms")),
         (Pose::Walk, Icon::lucide().footprints(), lang::t("skins.pose_walk")),
         (Pose::Run, Icon::lucide().wind(), lang::t("skins.pose_run")),
         (Pose::Crouch, Icon::lucide().chevrons_down(), lang::t("skins.pose_crouch")),
