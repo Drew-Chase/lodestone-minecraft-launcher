@@ -1,0 +1,67 @@
+name: Feature request
+description: Suggest a new feature or an improvement to an existing one.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Please search the [existing issues](https://github.com/Drew-Chase/lodestone-minecraft-launcher/issues?q=is%3Aissue) first, in case someone has already asked for it. If so, add a 👍 to that issue instead.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe what you are trying to do and what gets in the way today.
+      placeholder: I keep several instances on the same modpack and have to update each one by hand.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      description: Describe the feature or change you have in mind.
+      placeholder: An "Update all" button on the Library page that updates every instance of a modpack at once.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+      description: Other ways to solve the problem, or how other launchers handle it.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the launcher this is about.
+      options:
+        - Library and instances
+        - Discover (mods, modpacks, resource packs, shaders)
+        - Mods and content management
+        - Worlds
+        - Servers
+        - Skins and accounts
+        - Launching and game settings
+        - Import and export
+        - Settings
+        - Appearance and usability
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: mockups
+    attributes:
+      label: Mockups or examples
+      description: Drag in sketches, screenshots or links that show what you mean.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this has not been requested.
+          required: true

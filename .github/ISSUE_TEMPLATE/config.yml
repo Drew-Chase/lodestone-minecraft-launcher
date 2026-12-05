@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Lodestone website
+    url: https://lodestonelauncher.com
+    about: Downloads, features and the latest release.
+  - name: Releases and changelogs
+    url: https://github.com/Drew-Chase/lodestone-minecraft-launcher/releases
+    about: Check whether your problem is already fixed in a newer version.

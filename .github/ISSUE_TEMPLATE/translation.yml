@@ -1,0 +1,47 @@
+name: Translation
+description: Report a wrong or missing translation, or ask for a new language.
+title: "[Translation]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lodestone's text lives in [`res/lang/`](https://github.com/Drew-Chase/lodestone-minecraft-launcher/tree/master/res/lang), one `.toml` file per language. Pull requests that fix or add a language are welcome too.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of change?
+      options:
+        - A translation is wrong or reads badly
+        - Text is missing or shows in English
+        - Text is cut off or does not fit
+        - A new language
+    validations:
+      required: true
+
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: German (de_de)
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Where the text appears, what it says now, and what it should say.
+      placeholder: |
+        Page: Settings › General
+        Now: "..."
+        Should be: "..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag in a screenshot that shows the text in the launcher.

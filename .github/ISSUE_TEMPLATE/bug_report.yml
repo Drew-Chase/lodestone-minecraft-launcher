@@ -1,0 +1,148 @@
+name: Bug report
+description: Something in Lodestone is broken, crashes, or does not work as it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. The more of this form you fill in, the faster it can be fixed.
+
+        Please search the [existing issues](https://github.com/Drew-Chase/lodestone-minecraft-launcher/issues?q=is%3Aissue) first, in case it has already been reported.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the problem.
+      placeholder: When I press Play on my Fabric 1.21.1 instance, the launcher shows "Preparing" and never starts the game.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact steps that make the problem happen.
+      placeholder: |
+        1. Open the Library
+        2. Create a new Fabric 1.21.1 instance
+        3. Press Play
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      placeholder: The game should start.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Lodestone version
+      description: Shown at the top of the window and on the sign-in page (for example "LODESTONE - v0.7.2"), or in the name of the file you downloaded.
+      placeholder: v0.7.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: For Linux, include the distribution and, if you know it, the desktop or compositor (and whether it runs Wayland or X11).
+      placeholder: Windows 11 24H2 / macOS 15.2 (Apple Silicon) / Arch Linux, KDE Plasma 6 on Wayland
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: How do you run Lodestone?
+      options:
+        - Installed (installer, package or app bundle)
+        - Portable launcher (exported from an instance)
+        - Built from source
+        - Other (say below)
+    validations:
+      required: true
+
+  - type: textarea
+    id: instance
+    attributes:
+      label: Instance details (if the problem involves an instance)
+      description: The Minecraft version, the mod loader and its version, and the modpack if there is one.
+      placeholder: Minecraft 1.20.1, Forge 47.3.0, "All the Mods 9" from CurseForge
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Logs
+
+        **Please upload the logs as a `.zip` file. Do not paste log text into the issue.** Pasted logs are cut off by GitHub's length limit and are hard to read.
+
+        **Where to find them:** the quickest way is **Settings › General › Folders › Logs › Open**. Otherwise:
+
+        | Platform | Logs folder |
+        | --- | --- |
+        | Windows | `%APPDATA%\lodestone\logs` (paste it into the File Explorer address bar) |
+        | macOS | `~/Library/Application Support/lodestone/logs` (in Finder, press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> and paste it) |
+        | Linux | `~/.config/lodestone/logs` (or `$XDG_CONFIG_HOME/lodestone/logs` if you set it) |
+        | Portable launcher | `lodestone-portable/<id>/config/logs`, in the folder beside the portable launcher |
+
+        If you chose another logs folder in Settings, use that one instead.
+
+        **How to zip them:**
+        - **Windows:** right-click the `logs` folder › *Send to* › *Compressed (zipped) folder* (on Windows 11: *Compress to ZIP file*).
+        - **macOS:** right-click the `logs` folder › *Compress "logs"*.
+        - **Linux:** right-click › *Compress*, or run `zip -r lodestone-logs.zip ~/.config/lodestone/logs`.
+
+        If the problem was a **game crash**, please also add the instance's `crash-reports` folder and its `logs/latest.log` to the zip. You can reach them from the instance page's **Files** tab.
+
+        > Logs can contain your Minecraft username and the paths of your folders. Feel free to look through the files before uploading.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (.zip)
+      description: Drag the `.zip` file into this box, or click the box and paste it. Please do not paste the log text itself.
+      placeholder: Drop lodestone-logs.zip here
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or video
+      description: Drag images or a short recording into this box. A screenshot of any error message helps a lot.
+      placeholder: Drop screenshots here
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Anything else?
+      description: Anything else that might help, such as when it started happening, or whether it worked in an earlier version.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this has not been reported.
+          required: true
+        - label: I uploaded the logs as a `.zip` file rather than pasting them.
+          required: true
