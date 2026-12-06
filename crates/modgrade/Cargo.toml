@@ -1,0 +1,18 @@
+[package]
+name = "lodestone_modgrade"
+version = "0.2.2"
+edition = "2024"
+# Tests mirror src/ under tests/ and are wired in with #[path], so top-level files there are not separate test targets.
+autotests = false
+
+[dependencies]
+lodestone_net = { path = "../net" }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
