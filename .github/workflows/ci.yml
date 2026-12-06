@@ -42,3 +42,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace
+
+  agent:
+    name: Activity agent on Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The agent targets every Java the game runs on: 8 for old versions, 21 and 25 for new ones. Gradle itself runs on 21.
+        java: ["8", "17", "21", "25"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        id: game
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Test the agent, running the stand-in mod on Java ${{ matrix.java }}
+        run: ./agent/gradlew -p agent test shadowJar -Pe2eJava="${{ steps.game.outputs.path }}/bin/java"

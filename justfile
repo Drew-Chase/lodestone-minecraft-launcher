@@ -13,6 +13,15 @@ artifacts := if os() == "windows" { "Lodestone-" + tag + "-windows-x64.zip Lodes
 @default:
     just --list
 
+# Builds the activity agent (agent/), which the launcher embeds for Monitor mod activity, and runs its tests. Needs a JDK 17 or newer.
+[unix]
+agent:
+    ./agent/gradlew -p agent test shadowJar
+
+[windows]
+agent:
+    .\agent\gradlew.bat -p agent test shadowJar
+
 build:
     cargo build --release
 
@@ -43,7 +52,7 @@ forge-matrix:
     cargo test -p lodestone_loaders --test forge_install -- --ignored --nocapture
 
 # Builds this machine's release files into dist/, named and zipped as .github/workflows/release.yml names them.
-package:
+package: agent
     @just _package
 
 # Each machine uploads its own files. SHA256SUMS.txt keeps the lines the other machines already uploaded.
@@ -62,6 +71,8 @@ _package:
     set -euo pipefail
     key="${LODESTONE_CURSEFORGE_KEY:-}"
     [ -n "${key//[[:space:]]/}" ] || { echo "Set LODESTONE_CURSEFORGE_KEY to the CurseForge API key first. CI reads it from the CURSEFORGE_API_KEY secret." >&2; exit 1; }
+    # A release always carries the activity agent, which `package` builds first.
+    export LODESTONE_REQUIRE_AGENT=1
     # The same two targets and deployment target as the release workflow, joined into one universal binary.
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
     export MACOSX_DEPLOYMENT_TARGET=11.0
@@ -80,6 +91,8 @@ _package:
     set -euo pipefail
     key="${LODESTONE_CURSEFORGE_KEY:-}"
     [ -n "${key//[[:space:]]/}" ] || { echo "Set LODESTONE_CURSEFORGE_KEY to the CurseForge API key first. CI reads it from the CURSEFORGE_API_KEY secret." >&2; exit 1; }
+    # A release always carries the activity agent, which `package` builds first.
+    export LODESTONE_REQUIRE_AGENT=1
     [ "$(uname -m)" = x86_64 ] || { echo "The Linux release is x86_64 only, and this machine is $(uname -m)." >&2; exit 1; }
     # CI builds on Ubuntu 22.04 so the binary runs on older glibc. A newer distro can produce a binary that does not.
     cargo build --release -p lodestone_launcher
@@ -90,6 +103,7 @@ _package:
 _package:
     #!powershell.exe -NoProfile
     if ([string]::IsNullOrWhiteSpace($env:LODESTONE_CURSEFORGE_KEY)) { [Console]::Error.WriteLine('Set LODESTONE_CURSEFORGE_KEY to the CurseForge API key first. CI reads it from the CURSEFORGE_API_KEY secret.'); exit 1 }
+    $env:LODESTONE_REQUIRE_AGENT = '1'
     cargo build --release -p lodestone_launcher
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     New-Item -ItemType Directory -Force dist | Out-Null

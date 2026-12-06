@@ -54,6 +54,8 @@ jobs:
     runs-on: windows-latest
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+      # The activity agent must be in every release build (see crates/gui/build.rs).
+      LODESTONE_REQUIRE_AGENT: "1"
       TAG: ${{ needs.version.outputs.tag }}
       BASE: ${{ needs.version.outputs.base }}
     steps:
@@ -69,6 +71,14 @@ jobs:
             echo "::error::The CURSEFORGE_API_KEY secret is not set"
             exit 1
           fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the activity agent
+        shell: bash
+        run: ./agent/gradlew -p agent shadowJar
 
       - name: Build the launcher
         run: cargo build --release -p lodestone_launcher
@@ -103,6 +113,8 @@ jobs:
     runs-on: macos-latest
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+      # The activity agent must be in every release build (see crates/gui/build.rs).
+      LODESTONE_REQUIRE_AGENT: "1"
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       TAG: ${{ needs.version.outputs.tag }}
       BASE: ${{ needs.version.outputs.base }}
@@ -121,6 +133,14 @@ jobs:
             echo "::error::The CURSEFORGE_API_KEY secret is not set"
             exit 1
           fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the activity agent
+        shell: bash
+        run: ./agent/gradlew -p agent shadowJar
 
       - name: Build both architectures into one binary
         run: |
@@ -153,6 +173,8 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+      # The activity agent must be in every release build (see crates/gui/build.rs).
+      LODESTONE_REQUIRE_AGENT: "1"
       TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
@@ -166,6 +188,14 @@ jobs:
             echo "::error::The CURSEFORGE_API_KEY secret is not set"
             exit 1
           fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the activity agent
+        shell: bash
+        run: ./agent/gradlew -p agent shadowJar
 
       - name: Build the launcher
         run: cargo build --release -p lodestone_launcher
