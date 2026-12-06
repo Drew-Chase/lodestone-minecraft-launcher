@@ -94,6 +94,44 @@ impl Database {
             .collect())
     }
 
+    /// Every kept row of every mod in `instance`, newest run first.
+    pub async fn activity_of_instance(&self, instance: &str) -> Result<Vec<ActivityRow>, String> {
+        let rows = sqlx::query(
+            "SELECT run_started_at, mod_key, jar, via, kind, operation, target, count, first_at, last_at FROM mod_activity \
+             WHERE instance_id = ? ORDER BY run_started_at DESC",
+        )
+        .bind(instance)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ActivityRow {
+                instance: instance.to_owned(),
+                run: row.get("run_started_at"),
+                mod_key: row.get("mod_key"),
+                jar: row.get("jar"),
+                via: row.get("via"),
+                kind: row.get("kind"),
+                operation: row.get("operation"),
+                target: row.get("target"),
+                count: row.get("count"),
+                first_at: row.get("first_at"),
+                last_at: row.get("last_at"),
+            })
+            .collect())
+    }
+
+    /// Forgets what every mod did in `instance`.
+    pub async fn clear_activity_of_instance(&self, instance: &str) -> Result<(), String> {
+        sqlx::query("DELETE FROM mod_activity WHERE instance_id = ?")
+            .bind(instance)
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
     /// The monitored runs kept for `instance`, newest first, in milliseconds since the Unix epoch.
     pub async fn activity_runs(&self, instance: &str) -> Result<Vec<i64>, String> {
         let rows = sqlx::query("SELECT DISTINCT run_started_at FROM mod_activity WHERE instance_id = ? ORDER BY run_started_at DESC")

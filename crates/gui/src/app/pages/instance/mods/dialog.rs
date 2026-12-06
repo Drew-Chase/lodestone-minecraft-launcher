@@ -12,13 +12,14 @@ use iced_color_extension::rgb;
 use lodestone_loaders::ModDependencyKind;
 use lodestone_platforms::{ContentVersion, DependencyKind, SearchResult};
 
-use super::access_log::{self, AccessLog, LogMessage};
+use super::access_log;
 use crate::app::components::badge::Badge;
 use crate::app::components::button::Variant;
 use crate::app::components::modal::Modal;
 use crate::app::components::{TextButton, input};
 use crate::app::lang;
 use crate::app::pages::discover::Source;
+use crate::app::pages::instance::activity::{AccessLog, LogMessage};
 use crate::app::pages::resource::Load;
 use crate::app::theme::{color, fonts, utility};
 

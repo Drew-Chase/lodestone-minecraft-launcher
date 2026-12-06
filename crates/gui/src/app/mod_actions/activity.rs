@@ -38,13 +38,69 @@ impl LodestoneLauncher {
         let instance = context.instance.id.clone();
         let data_root = self.paths.root();
         let answered = key.clone();
-        Task::perform(read_log(db, instance, key, context.folder, data_root), move |result| {
+        Task::perform(read_log(db, instance, Some(key), context.folder, data_root), move |result| {
             LodestoneAppMessage::ModActions(Message::AccessLog {
                 generation,
                 key: answered.clone(),
                 result,
             })
         })
+    }
+
+    /// Reads every mod's rows in the shown instance, for the Logs tab's mod activity and the Mods tab's count chips.
+    pub(in crate::app) fn load_instance_activity(&self) -> Task<LodestoneAppMessage> {
+        let (Some(context), Some(db)) = (self.mods_context(), self.db.clone()) else {
+            return Task::none();
+        };
+        let generation = self.instance_page.generation();
+        let instance = context.instance.id.clone();
+        let data_root = self.paths.root();
+        Task::perform(read_log(db, instance, None, context.folder, data_root), move |result| {
+            LodestoneAppMessage::ModActions(Message::InstanceActivity { generation, result })
+        })
+    }
+
+    /// Every mod's rows arrived: the Logs tab shows them, and each mod's chip counts its own.
+    pub(super) fn instance_activity_read(&mut self, result: Result<LogData, String>) {
+        let counts = match &result {
+            Ok(data) => crate::app::pages::instance::activity::per_mod(&data.rows),
+            Err(error) => {
+                warn!("Could not read the instance's mod activity: {error}");
+                HashMap::new()
+            }
+        };
+        let monitoring = self.shown_monitoring();
+        let table = self.instance_page.logs_mut().activity_mut();
+        table.monitoring = monitoring;
+        table.set_data(result);
+        self.instance_page.mods_mut().set_activity(counts);
+    }
+
+    /// Whether the shown instance monitors its mods now.
+    fn shown_monitoring(&self) -> bool {
+        self.instance_page
+            .instance()
+            .is_some_and(|instance| instance.settings.resolve(&self.settings_values.instance_defaults).monitor_mods)
+    }
+
+    /// Forgets what every mod did in the shown instance, from the Logs tab, and shows the table again.
+    pub(in crate::app) fn clear_instance_activity(&mut self) -> Task<LodestoneAppMessage> {
+        let (Some(context), Some(db)) = (self.mods_context(), self.db.clone()) else {
+            return Task::none();
+        };
+        let instance = context.instance.id.clone();
+        Task::perform(async move { db.clear_activity_of_instance(&instance).await }, |result| {
+            if let Err(error) = result {
+                warn!("Could not clear the instance's mod activity: {error}");
+            }
+            LodestoneAppMessage::ModActions(Message::ActivityChanged)
+        })
+    }
+
+    /// Turns Monitor mod activity on for the shown instance, from the Logs tab's empty table.
+    pub(in crate::app) fn monitor_from_logs(&mut self) -> Task<LodestoneAppMessage> {
+        self.instance_page.logs_mut().activity_mut().monitoring = true;
+        self.edit_instance(Edit::Launch(LaunchChange::MonitorMods(true)))
     }
 
     /// The rows of an access log arrived. They fill the dialog if it is still open for the same mod.
@@ -82,15 +138,11 @@ impl LodestoneLauncher {
     }
 
     /// The log was cleared, or could not be. The dialog reads its rows again either way.
-    pub(super) fn access_log_cleared(&mut self, key: String, result: Result<(), String>) -> Task<LodestoneAppMessage> {
+    pub(super) fn access_log_cleared(&self, key: String, result: Result<(), String>) -> Task<LodestoneAppMessage> {
         if let Err(error) = result {
             warn!("Could not clear the access log of {key}: {error}");
         }
-        if self.open_log_key().as_deref() == Some(key.as_str()) {
-            self.load_access_log(key)
-        } else {
-            Task::none()
-        }
+        self.activity_changed()
     }
 
     /// Turns Monitor mod activity on for the shown instance, from the access log's empty state.
@@ -158,10 +210,20 @@ impl LodestoneLauncher {
     /// Run logs were read. An access log open on one of their instances reads its rows again.
     pub(super) fn activity_read(&mut self, instances: &[String]) -> Task<LodestoneAppMessage> {
         let shown = self.instance_page.instance().map(|instance| instance.id.clone());
-        match (shown, self.open_log_key()) {
-            (Some(shown), Some(key)) if instances.contains(&shown) => self.load_access_log(key),
-            _ => Task::none(),
+        if shown.is_some_and(|shown| instances.contains(&shown)) {
+            self.activity_changed()
+        } else {
+            Task::none()
         }
+    }
+
+    /// The shown instance's activity changed: the open access log, the Logs tab's table and the chips read it again.
+    pub(super) fn activity_changed(&self) -> Task<LodestoneAppMessage> {
+        let dialog = match self.open_log_key() {
+            Some(key) => self.load_access_log(key),
+            None => Task::none(),
+        };
+        Task::batch([dialog, self.load_instance_activity()])
     }
 }
 
@@ -198,8 +260,12 @@ async fn ingest_one(db: &Database, instance: &str, folder: Option<PathBuf>, log:
 }
 
 /// The kept rows of the mod `key` in `instance`, each scored against the instance's folder and the launcher's data folder.
-async fn read_log(db: Database, instance: String, key: String, folder: PathBuf, data_root: PathBuf) -> Result<LogData, String> {
-    let rows = db.activity_of(&instance, &key).await?;
+/// With `key`, only that mod's rows; without, every mod's.
+async fn read_log(db: Database, instance: String, key: Option<String>, folder: PathBuf, data_root: PathBuf) -> Result<LogData, String> {
+    let rows = match &key {
+        Some(key) => db.activity_of(&instance, key).await?,
+        None => db.activity_of_instance(&instance).await?,
+    };
     let runs = db.activity_runs(&instance).await?;
     let scored = tokio::task::spawn_blocking(move || {
         let context = risk::Context::new(&folder, &data_root);
@@ -212,7 +278,7 @@ async fn read_log(db: Database, instance: String, key: String, folder: PathBuf, 
     })
     .await
     .map_err(|error| error.to_string())?;
-    // Only the runs this mod has rows in are offered.
+    // Only the runs the rows come from are offered.
     let mut own: Vec<i64> = scored.iter().map(|scored| scored.row.run).collect();
     own.sort_unstable_by(|a, b| b.cmp(a));
     own.dedup();

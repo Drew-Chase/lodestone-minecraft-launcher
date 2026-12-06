@@ -75,3 +75,16 @@ async fn clearing_a_mod_leaves_the_others() {
     assert!(db.activity_of("a", "sodium").await.expect("read").is_empty());
     assert_eq!(db.activity_of("a", "jei").await.expect("read").len(), 1);
 }
+
+#[tokio::test]
+async fn an_instance_reads_and_clears_every_mod_at_once() {
+    let db = connect().await;
+    db.record_activity("a", &[row("a", 1, "sodium", "/x"), row("a", 1, "jei", "/y")])
+        .await
+        .expect("written");
+    db.record_activity("b", &[row("b", 1, "jei", "/y")]).await.expect("written");
+    assert_eq!(db.activity_of_instance("a").await.expect("read").len(), 2);
+    db.clear_activity_of_instance("a").await.expect("cleared");
+    assert!(db.activity_of_instance("a").await.expect("read").is_empty());
+    assert_eq!(db.activity_of_instance("b").await.expect("read").len(), 1);
+}

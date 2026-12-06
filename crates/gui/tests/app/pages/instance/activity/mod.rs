@@ -99,3 +99,46 @@ fn only_clearing_and_monitoring_need_the_root() {
     assert!(!LogMessage::Monitor.is_local());
     assert!(LogMessage::Query(String::new()).is_local());
 }
+
+#[test]
+fn each_mod_counts_its_distinct_accesses_and_its_highest_risk() {
+    let mut other = scored(1, "process", "start", "powershell -c x", 1);
+    other.row.mod_key = "other".to_owned();
+    let rows = vec![
+        scored(2, "file", "read", "/g/i/config/m.json", 3),
+        scored(1, "file", "read", "/g/i/config/m.json", 4),
+        scored(1, "file", "read", "/home/p/notes.txt", 1),
+        other,
+    ];
+    let counts = per_mod(&rows);
+    assert_eq!(
+        counts["m"],
+        ModActivity {
+            accesses: 2,
+            highest: Level::Medium
+        }
+    );
+    assert_eq!(
+        counts["other"],
+        ModActivity {
+            accesses: 1,
+            highest: Level::Critical
+        }
+    );
+}
+
+#[test]
+fn the_instance_table_keeps_mods_apart_and_finds_them_by_name() {
+    let mut log = AccessLog::for_instance(true, true);
+    assert!(log.show_mod);
+    let mut other = scored(1, "file", "read", "/g/i/config/m.json", 9);
+    other.row.mod_key = "other".to_owned();
+    log.set_data(Ok(LogData {
+        rows: vec![scored(1, "file", "read", "/g/i/config/m.json", 1), other],
+        runs: vec![1],
+    }));
+    assert_eq!(log.entries().len(), 2);
+    log.update(&LogMessage::Query("OTHER".to_owned()));
+    assert_eq!(log.entries().len(), 1);
+    assert_eq!(log.entries()[0].mod_key, "other");
+}

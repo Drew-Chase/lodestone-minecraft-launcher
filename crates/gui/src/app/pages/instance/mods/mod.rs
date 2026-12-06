@@ -21,7 +21,7 @@ use iced::widget::{Id, Text, column, container, image, operation, responsive};
 use iced::{Element, Fill, Padding, Task};
 use lodestone_platforms::ContentVersion;
 
-pub use access_log::{AccessLog, LogData, LogMessage, Scored};
+pub use super::activity::{AccessLog, LogData, LogMessage, ModActivity, Scored};
 pub use dialog::{
     Associate, Dependencies, DependentKind, DependentLine, Dependents, Dialog, Line, Message as DialogMessage, Picked, Switch, scroll_to_release,
 };
@@ -118,6 +118,8 @@ pub struct State {
     grades: HashMap<String, Grade>,
     /// The file name of the mod whose Modgrade panel is open, if any.
     grade_open: Option<String>,
+    /// What each mod did in the instance's monitored runs, by the key its log is kept under.
+    activity: HashMap<String, ModActivity>,
 }
 
 /// The key of the platform project a record names, by platform and project id.
@@ -568,6 +570,18 @@ impl State {
             self.grade_open = None;
         }
         self.grades = grades;
+    }
+
+    /// Takes what each mod did in the monitored runs, by mod key.
+    pub fn set_activity(&mut self, activity: HashMap<String, ModActivity>) {
+        self.activity = activity;
+    }
+
+    /// What the mod in `file` did in the monitored runs, when its log holds anything.
+    pub fn activity_of(&self, file: &ModFile) -> Option<ModActivity> {
+        self.activity
+            .get(&crate::app::activity::resolve::key_of(&file.file_name, file.id.as_deref()))
+            .copied()
     }
 
     /// What Modgrade said of the mod `file_name`, when it said anything.

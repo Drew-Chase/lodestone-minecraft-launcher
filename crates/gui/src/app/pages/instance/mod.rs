@@ -8,6 +8,7 @@
 //! the tabs show is read from the instance folder by [`files`], on the blocking
 //! pool, and applied when it lands.
 
+pub mod activity;
 pub mod browser;
 pub mod content;
 pub mod files;
@@ -412,6 +413,11 @@ impl InstancePage {
     }
 
     /// The Mods tab's state, for the root to fill in as the platforms answer.
+    /// The Logs tab, for the root to fill its mod activity.
+    pub fn logs_mut(&mut self) -> &mut logs::State {
+        &mut self.logs
+    }
+
     pub fn mods_mut(&mut self) -> &mut mods::State {
         &mut self.mods
     }

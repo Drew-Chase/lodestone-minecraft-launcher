@@ -13,6 +13,7 @@ use crate::app::pages::Page;
 use crate::app::pages::instance::Message as InstanceMessage;
 use crate::app::pages::instance::Tab;
 use crate::app::pages::instance::files;
+use crate::app::pages::instance::mods::LogMessage;
 use crate::app::pages::instance::settings::Message as InstanceSettingsMessage;
 use crate::app::pages::instance::versions;
 use crate::app::pages::instance::{browser, logs, mods, screenshots, worlds};
@@ -232,6 +233,8 @@ impl LodestoneLauncher {
             // The Logs tab's buttons open the instance's latest.log, or show it selected in the file browser.
             LodestoneAppMessage::Instance(InstanceMessage::Logs(logs::Message::OpenLatest)) => self.latest_log(false),
             LodestoneAppMessage::Instance(InstanceMessage::Logs(logs::Message::RevealLatest)) => self.latest_log(true),
+            LodestoneAppMessage::Instance(InstanceMessage::Logs(logs::Message::Activity(LogMessage::Clear))) => self.clear_instance_activity(),
+            LodestoneAppMessage::Instance(InstanceMessage::Logs(logs::Message::Activity(LogMessage::Monitor))) => self.monitor_from_logs(),
             LodestoneAppMessage::Instance(InstanceMessage::RevealFolder) => self.reveal_current_instance(),
             LodestoneAppMessage::Instance(InstanceMessage::OpenSource) => self.open_current_source(),
             // The Mods tab's Add opens Discover on the instance's mods.
@@ -352,7 +355,7 @@ impl LodestoneLauncher {
                     .instance_page
                     .update(InstanceMessage::TabSelected(tab))
                     .map(LodestoneAppMessage::Instance);
-                Task::batch([select, self.mods_checks_due(), self.modgrade_due()])
+                Task::batch([select, self.mods_checks_due(), self.modgrade_due(), self.load_instance_activity()])
             }
             // An in-place update is writing the mods folder, so the mods cannot be switched or removed until it ends.
             LodestoneAppMessage::Instance(InstanceMessage::Mods(

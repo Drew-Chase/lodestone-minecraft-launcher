@@ -13,11 +13,12 @@ use iced_color_extension::rgb;
 
 use super::grade;
 use super::menu::{self, Menu};
-use super::{Action, Message, Row, State};
+use super::{Action, Message, ModActivity, Row, State};
 use crate::app::components::badge::Badge;
 use crate::app::components::button::Variant;
 use crate::app::components::context_menu::ContextMenu;
 use crate::app::components::dropdown::Dropdown;
+use crate::app::components::hint::hint;
 use crate::app::components::hover_track::HoverTrack;
 use crate::app::components::keyed_list::KeyedList;
 use crate::app::components::panel::{self, hairline, panel_with_padding};
@@ -25,6 +26,7 @@ use crate::app::components::platform_logo;
 use crate::app::components::{TextButton, Toggle};
 use crate::app::lang;
 use crate::app::pages::discover::Source;
+use crate::app::pages::instance::activity::level_colors;
 use crate::app::perf;
 use crate::app::theme::{color, fonts, utility};
 
@@ -178,6 +180,10 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
         });
 
     let mut body = row![tile, details, Space::new().width(Fill)];
+    // How much the mod's access log holds, in the colour of its highest risk. Pressing it opens the log.
+    if let Some(activity) = state.activity_of(file).filter(|activity| activity.accesses > 0) {
+        body = body.push(activity_chip(&file.file_name, activity));
+    }
     // What Modgrade said of the mod sits before its Update button and switch, and opens its details when pressed.
     if let Some(grade) = state.grade(&file.file_name) {
         let open = state.grade_open.as_deref() == Some(file.file_name.as_str());
@@ -222,6 +228,39 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
         .width(Fill)
         .padding(Padding::new(0.0).left(ROW_INSET).right(ROW_INSET));
     column![context, rule].width(Fill).into()
+}
+
+/// The chip that counts a mod's logged accesses, coloured by the highest risk among them, with a hint that names it.
+fn activity_chip(file_name: &str, activity: ModActivity) -> Element<'static, Message> {
+    let (ink, fill) = level_colors(activity.highest);
+    let face = container(
+        row![
+            utility::icon(Icon::lucide().activity(), 13.0, Some((ink, ink))),
+            Text::new(lang::t_count("instance.mods.activity_count", activity.accesses))
+                .size(11)
+                .font(fonts::Inter::SEMI_BOLD)
+                .color(ink),
+        ]
+        .spacing(5)
+        .align_y(alignment::Vertical::Center),
+    )
+    .padding(Padding::new(0.0).left(8).right(9).top(4).bottom(4))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(fill)),
+        border: Border {
+            radius: 999.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    });
+    let button = TextButton::content(face)
+        .variant(Variant::Tab)
+        .padding(Padding::new(0.0))
+        .on_press(Message::Menu {
+            file_name: file_name.to_owned(),
+            action: Some(Action::AccessLog),
+        });
+    hint(button, lang::t("instance.mods.activity_hint"))
 }
 
 /// The fill of a row under the pointer: a faint white wash that runs the panel's full width, as the panel's own fill does.

@@ -1,4 +1,5 @@
-//! Logs tab — the live `latest.log` panel over a bounded line buffer.
+//! Logs tab — the live `latest.log` panel over a bounded line buffer, and beside it the instance's mod activity: what every
+//! mod touched in its monitored runs, in the same table as a mod's access log, with a Mod column.
 //!
 //! The buffer keeps the newest [`MAX_LINES`] lines. While following, the
 //! scroller stays pinned to the bottom so new lines come into view; the LIVE
@@ -16,7 +17,10 @@ use crate::app::components::badge::Badge;
 use crate::app::components::button::Variant;
 use crate::app::components::panel::{hairline, panel_with_padding};
 use crate::app::components::scrollbar;
+use crate::app::components::segmented::segmented;
 use crate::app::lang;
+use crate::app::pages::instance::activity::{self, AccessLog, LogMessage};
+use crate::app::pages::resource::Load;
 use crate::app::theme::{color, fonts, utility};
 
 /// How many lines the buffer keeps; the oldest are dropped first.
@@ -140,6 +144,18 @@ pub enum Message {
     OpenLatest,
     /// The button that shows `latest.log` in the file browser was pressed. The root shows it.
     RevealLatest,
+    /// The game log or the mod activity was picked.
+    Show(View),
+    /// A control of the mod activity table. Clearing and turning monitoring on go to the root.
+    Activity(LogMessage),
+}
+
+/// What the Logs tab shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Game,
+    Activity,
 }
 
 /// The Logs tab's state.
@@ -149,6 +165,10 @@ pub struct State {
     follow: bool,
     /// The levels whose lines the filter hides. Every level shows until its chip is pressed.
     hidden: HashSet<LogLevel>,
+    /// Whether the game log or the mod activity shows.
+    shown: View,
+    /// Every mod's activity in the instance's monitored runs.
+    activity: AccessLog,
 }
 
 impl Default for State {
@@ -158,6 +178,8 @@ impl Default for State {
             buffer: LogBuffer::default(),
             follow: true,
             hidden: HashSet::new(),
+            shown: View::Game,
+            activity: AccessLog::for_instance(false, crate::app::activity::available()),
         }
     }
 }
@@ -181,6 +203,8 @@ impl State {
                     self.hidden.insert(level);
                 }
             }
+            Message::Show(view) => self.shown = view,
+            Message::Activity(message) => self.activity.update(&message),
             // The root opens and reveals the log.
             Message::OpenLatest | Message::RevealLatest => {}
         }
@@ -189,7 +213,54 @@ impl State {
     /// The log panel, filling the height it is given and scrolling itself. While a game of the
     /// instance has output, `console` is that output, which shows lines the moment they arrive,
     /// including start-up errors the log file never gets. Otherwise the file's lines show.
+    /// The activity table, for the root to fill.
+    pub fn activity_mut(&mut self) -> &mut AccessLog {
+        &mut self.activity
+    }
+
+    /// The picker between the game log and the mod activity, then the one picked.
     pub fn view<'a>(&'a self, console: Option<&'a VecDeque<LogLine>>) -> Element<'a, Message> {
+        let picker = segmented(
+            &[
+                (View::Game, lang::t("instance.logs.game")),
+                (View::Activity, lang::t("instance.logs.activity")),
+            ],
+            self.shown,
+            Message::Show,
+        );
+        let shown = match self.shown {
+            View::Game => self.game_view(console),
+            View::Activity => self.activity_view(),
+        };
+        column![picker, shown].spacing(14).height(Fill).into()
+    }
+
+    /// Every mod's activity, with its note and Clear button under it. With rows to list, the summary, filters and header
+    /// stay put and only the lines scroll, so a short window still shows several lines. Otherwise the loading, failure or
+    /// empty note fills the panel.
+    fn activity_view(&self) -> Element<'_, Message> {
+        let table: Element<'_, LogMessage> = match &self.activity.data {
+            Load::Loaded(data) if !data.rows.is_empty() => column![
+                activity::view::controls(&self.activity, data),
+                scrollbar::scroll(activity::view::rows(&self.activity)).width(Fill).height(Fill),
+            ]
+            .spacing(10)
+            .height(Fill)
+            .into(),
+            _ => scrollbar::scroll(activity::view::body(&self.activity)).width(Fill).height(Fill).into(),
+        };
+        let panel: Element<'_, LogMessage> = container(panel_with_padding(
+            column![table, hairline(), activity::view::footer(&self.activity)]
+                .spacing(14)
+                .height(Fill),
+            Padding::new(18.0),
+        ))
+        .height(Fill)
+        .into();
+        panel.map(Message::Activity)
+    }
+
+    fn game_view<'a>(&'a self, console: Option<&'a VecDeque<LogLine>>) -> Element<'a, Message> {
         let console = console.filter(|lines| !lines.is_empty());
         let title = if console.is_some() {
             lang::t("instance.logs.console")

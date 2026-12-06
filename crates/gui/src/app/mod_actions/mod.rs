@@ -186,6 +186,10 @@ pub enum Message {
         key: String,
         result: Result<(), String>,
     },
+    /// Every mod's rows in the shown instance were read and scored, or could not be.
+    InstanceActivity { generation: u64, result: Result<LogData, String> },
+    /// The shown instance's activity was cleared, so everything that shows it reads it again.
+    ActivityChanged,
     /// The run logs of these instances were read into the database.
     ActivityRead { instances: Vec<String> },
     /// Modgrade said what it knows of the mods of `instance`, by file name, or could not be asked.
@@ -270,7 +274,7 @@ impl LodestoneLauncher {
         let read = Task::perform(async move { db.mod_sources_of(&instance).await }, move |result| {
             LodestoneAppMessage::ModActions(Message::Sources { generation, result })
         });
-        Task::batch([read, self.mods_checks_due()])
+        Task::batch([read, self.mods_checks_due(), self.load_instance_activity()])
     }
 
     /// Checks the shown instance's mods against their platforms, when the Mods tab is open, the folder has been read, and the
@@ -565,6 +569,11 @@ impl LodestoneLauncher {
             }
             Message::LogCleared { generation, key, result } if self.mods_fresh(generation) => self.access_log_cleared(key, result),
             Message::ActivityRead { instances } => self.activity_read(&instances),
+            Message::InstanceActivity { generation, result } if self.mods_fresh(generation) => {
+                self.instance_activity_read(result);
+                Task::none()
+            }
+            Message::ActivityChanged => self.activity_changed(),
             Message::Graded {
                 generation,
                 instance,
