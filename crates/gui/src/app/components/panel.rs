@@ -9,7 +9,7 @@
 //! ```
 
 use crate::app::theme::color;
-use iced::widget::{Space, column, container};
+use iced::widget::{Space, button, column, container};
 use iced::{Background, Border, Color, Element, Fill, Gradient, Length, Padding, Shadow, Vector, gradient};
 use iced_color_extension::rgb;
 
@@ -50,6 +50,41 @@ pub fn fixed_width_panel<'a, M: 'a>(content: impl Into<Element<'a, M>>, padding:
             ..container::Style::default()
         })
         .into()
+}
+
+/// One row of a floating menu, drawn as the shared menus draw theirs: no surface of its own until the pointer is over it
+/// (bg-4), the selected row in the green tint with green ink, and the full width of the menu, so the rows line up.
+pub fn menu_row<'a, M: Clone + 'a>(label: impl Into<String>, selected: bool, on_press: M) -> Element<'a, M> {
+    let ink = if selected { color::primary() } else { color::text_default() };
+    button(
+        iced::widget::text(label.into())
+            .size(13)
+            .font(crate::app::theme::fonts::Inter::MEDIUM)
+            .color(ink)
+            .wrapping(iced::widget::text::Wrapping::None),
+    )
+    .width(Fill)
+    .padding(Padding::new(0.0).left(10.0).right(10.0).top(8.0).bottom(8.0))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let fill = if selected {
+            Some(color::primary_tint())
+        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+            Some(color::surface_bg4())
+        } else {
+            None
+        };
+        button::Style {
+            background: fill.map(Background::Color),
+            text_color: ink,
+            border: Border {
+                radius: 8.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
 }
 
 /// A panel whose border is `border` — the danger zone draws a red one.

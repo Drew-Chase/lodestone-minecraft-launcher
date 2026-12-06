@@ -6,9 +6,8 @@ use iced::{Background, Border, Element, Fill, Length, Padding, alignment};
 use iced_color_extension::rgb;
 
 use super::{Menu, Message, State};
-use crate::app::components::TextButton;
 use crate::app::components::input;
-use crate::app::components::panel::fixed_width_panel;
+use crate::app::components::panel::{fixed_width_panel, menu_row};
 use crate::app::components::popover::Popover;
 use crate::app::lang;
 use crate::app::theme::{color, fonts, utility};
@@ -95,15 +94,17 @@ pub(super) fn instance_panel<'a>(state: &'a State, menu: &Menu) -> Element<'a, M
         .instances
         .iter()
         .map(|(id, name)| {
-            TextButton::ghost(name.as_str())
-                .on_press(Message::Pick {
+            menu_row(
+                name.as_str(),
+                false,
+                Message::Pick {
                     menu: menu.clone(),
                     instance: id.clone(),
-                })
-                .into()
+                },
+            )
         })
         .collect();
-    fixed_width_panel(column(rows).spacing(2.0).width(220.0), Padding::new(6.0), MENU_WIDTH)
+    fixed_width_panel(column(rows).spacing(2.0).width(Fill), Padding::new(6.0), MENU_WIDTH)
 }
 
 /// The look of a header button, drawn as a plain box so the popover receives its press. The primary one is green.

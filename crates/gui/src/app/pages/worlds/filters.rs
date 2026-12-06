@@ -9,7 +9,7 @@ use iced_color_extension::rgb;
 
 use super::{Menu, Message, State, WorldEntry};
 use crate::app::components::TextButton;
-use crate::app::components::panel::fixed_width_panel;
+use crate::app::components::panel::{fixed_width_panel, menu_row};
 use crate::app::components::popover::Popover;
 use crate::app::lang;
 use crate::app::pages::instance::files::GameMode;
@@ -204,9 +204,9 @@ fn sort_menu(state: &State) -> Element<'_, Message> {
     let content: Element<'_, Message> = if open {
         let options: Vec<Element<'_, Message>> = WorldSort::ALL
             .iter()
-            .map(|&sort| TextButton::ghost(sort.label()).on_press(Message::Sort(sort)).into())
+            .map(|&sort| menu_row(sort.label(), sort == state.sort, Message::Sort(sort)))
             .collect();
-        fixed_width_panel(column(options).spacing(2.0).width(180.0), Padding::new(6.0), SORT_MENU_WIDTH)
+        fixed_width_panel(column(options).spacing(2.0).width(Fill), Padding::new(6.0), SORT_MENU_WIDTH)
     } else {
         Space::new().into()
     };
