@@ -20,6 +20,13 @@ pub enum LaunchError {
         path: PathBuf,
     },
 
+    /// The wrapper program is relative, does not exist, or is not a file.
+    #[error("wrapper program is missing, is not a file, or is not an absolute path: {}", path.display())]
+    WrapperNotFound {
+        /// The offending wrapper path.
+        path: PathBuf,
+    },
+
     /// The configured working directory does not exist or is not a directory.
     #[error("working directory does not exist: {}", path.display())]
     WorkingDirectoryMissing {

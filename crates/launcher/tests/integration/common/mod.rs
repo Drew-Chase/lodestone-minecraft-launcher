@@ -106,6 +106,20 @@ impl StubJava {
         let body = "#!/bin/sh\necho STUB_STARTED_LINE\nsleep 10 >/dev/null 2>&1\n";
         Self::write(body)
     }
+
+    /// Writes another executable script called `name` into the stub's folder, under the same gate as the stub, and
+    /// returns its path. A wrapper stub is written this way.
+    #[cfg(unix)]
+    pub fn script(&self, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let _gate = SPAWN_GATE.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = self.dir.join(name);
+        std::fs::write(&path, body).expect("the script can be written");
+        let mut permissions = std::fs::metadata(&path).expect("the script exists").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).expect("the script can be made executable");
+        path
+    }
 }
 
 impl Drop for StubJava {

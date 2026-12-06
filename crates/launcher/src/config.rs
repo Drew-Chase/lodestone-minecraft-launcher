@@ -23,6 +23,7 @@ use crate::error::LaunchError;
 #[derive(Debug, Clone)]
 pub struct Launcher {
     java_path: PathBuf,
+    wrapper: Option<PathBuf>,
     working_directory: PathBuf,
     library_directory: PathBuf,
     natives_directory: Option<PathBuf>,
@@ -49,6 +50,14 @@ impl Launcher {
     #[must_use]
     pub fn java_path(&self) -> &Path {
         &self.java_path
+    }
+
+    /// The program the game is started through, when one is set. The java
+    /// program is its first argument, so it must start that program in its own
+    /// process rather than beside it (see [`LauncherBuilder::wrapper`]).
+    #[must_use]
+    pub fn wrapper(&self) -> Option<&Path> {
+        self.wrapper.as_deref()
     }
 
     /// The directory the game runs in. Exists and is a directory; never created
@@ -134,6 +143,7 @@ impl Launcher {
 #[derive(Debug, Clone)]
 pub struct LauncherBuilder {
     java_path: PathBuf,
+    wrapper: Option<PathBuf>,
     working_directory: PathBuf,
     library_directory: PathBuf,
     natives_directory: Option<PathBuf>,
@@ -153,6 +163,7 @@ impl LauncherBuilder {
     pub fn new(java_path: impl Into<PathBuf>, working_directory: impl Into<PathBuf>) -> Self {
         Self {
             java_path: java_path.into(),
+            wrapper: None,
             working_directory: working_directory.into(),
             library_directory: PathBuf::new(),
             natives_directory: None,
@@ -185,6 +196,18 @@ impl LauncherBuilder {
     #[must_use]
     pub fn assets_directory(mut self, path: impl Into<PathBuf>) -> Self {
         self.assets_directory = Some(path.into());
+        self
+    }
+
+    /// Starts the game through `program`, which receives the java program and
+    /// its arguments, as in `mangohud java -cp … Main`. The program must start
+    /// the java program in its own place rather than in a child process, as
+    /// MangoHud's `mangohud` does with `exec`: the game then keeps the process id
+    /// `GameProcess::id` reports, so stopping it stops the game. Like the java
+    /// path, it must be an absolute path to a file; no `PATH` lookup is performed.
+    #[must_use]
+    pub fn wrapper(mut self, program: impl Into<PathBuf>) -> Self {
+        self.wrapper = Some(program.into());
         self
     }
 
@@ -241,13 +264,19 @@ impl LauncherBuilder {
 
     /// Validates the launch description eagerly and builds it.
     ///
-    /// Validation: `java_path` must be an absolute path to an existing file, the
-    /// working directory must exist and be a directory, the classpath must be
-    /// non-empty when a main class is set, and the classpath must be joinable on
-    /// the current platform. Errors carry the offending path where there is one.
+    /// Validation: `java_path` and a `wrapper`, when set, must each be an absolute
+    /// path to an existing file, the working directory must exist and be a
+    /// directory, the classpath must be non-empty when a main class is set, and
+    /// the classpath must be joinable on the current platform. Errors carry the
+    /// offending path where there is one.
     pub fn build(self) -> Result<Launcher, LaunchError> {
         if !self.java_path.is_absolute() || !self.java_path.is_file() {
             return Err(LaunchError::JavaNotFound { path: self.java_path });
+        }
+        if let Some(wrapper) = &self.wrapper
+            && (!wrapper.is_absolute() || !wrapper.is_file())
+        {
+            return Err(LaunchError::WrapperNotFound { path: wrapper.clone() });
         }
         if !self.working_directory.is_dir() {
             return Err(LaunchError::WorkingDirectoryMissing {
@@ -262,6 +291,7 @@ impl LauncherBuilder {
 
         Ok(Launcher {
             java_path: self.java_path,
+            wrapper: self.wrapper,
             working_directory: self.working_directory,
             library_directory: self.library_directory,
             natives_directory: self.natives_directory,

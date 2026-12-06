@@ -140,3 +140,34 @@ fn environment_is_passed_through_deterministically() {
         .collect();
     assert_eq!(envs, [("ALPHA".to_string(), "2".to_string()), ("ZED".to_string(), "1".to_string())]);
 }
+
+#[test]
+fn a_wrapper_is_the_program_and_takes_the_java_program_first() {
+    let exe = env::current_exe().unwrap();
+    let dir = exe.parent().unwrap().to_path_buf();
+    // Any existing file stands in for the wrapper: `build_command` never runs it.
+    let wrapper = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let config = Launcher::builder(&exe, &dir)
+        .wrapper(&wrapper)
+        .jvm_args(["-Xmx1G"])
+        .main_class("com.example.Main")
+        .classpath([dir.join("one.jar")])
+        .game_args(["--game-flag"])
+        .build()
+        .unwrap();
+    let command = build_command(&config).unwrap();
+
+    assert_eq!(config.wrapper(), Some(wrapper.as_path()));
+    assert_eq!(command.get_program(), wrapper.as_os_str());
+    assert_eq!(
+        args_of(&command),
+        vec![
+            exe.display().to_string(),
+            "-Xmx1G".to_string(),
+            "-cp".to_string(),
+            dir.join("one.jar").display().to_string(),
+            "com.example.Main".to_string(),
+            "--game-flag".to_string(),
+        ]
+    );
+}

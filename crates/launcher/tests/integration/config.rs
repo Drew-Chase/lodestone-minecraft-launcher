@@ -98,3 +98,18 @@ fn getters_round_trip() {
     assert_eq!(launcher.launcher_name(), "lodestone-test");
     assert_eq!(launcher.launcher_version(), "0.0.0-test");
 }
+
+#[test]
+fn missing_wrapper_program_is_rejected() {
+    let stub = StubJava::echo().unwrap();
+    let missing = stub.dir.join("no-wrapper");
+    let error = builder_for(&stub).wrapper(&missing).build().unwrap_err();
+    assert!(matches!(error, LaunchError::WrapperNotFound { path } if path == missing));
+}
+
+#[test]
+fn relative_wrapper_program_is_rejected() {
+    let stub = StubJava::echo().unwrap();
+    let error = builder_for(&stub).wrapper("mangohud").build().unwrap_err();
+    assert!(matches!(error, LaunchError::WrapperNotFound { path } if path.as_os_str() == "mangohud"));
+}

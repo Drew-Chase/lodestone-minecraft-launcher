@@ -22,8 +22,8 @@
 //!
 //! ## What this crate does
 //!
-//! - Accept and validate a launch description (Java path, directories,
-//!   classpath, args, env)
+//! - Accept and validate a launch description (Java path, an optional wrapper
+//!   program, directories, classpath, args, env)
 //! - Expand environmental argument placeholders (`${classpath}`,
 //!   `${library_directory}`, …)
 //! - Assemble the final `java` command line with platform-correct conventions

@@ -26,15 +26,23 @@ const CLASSPATH_SEPARATOR: char = ':';
 /// Builds the command that runs the game described by `launcher`.
 ///
 /// Argument order (DESIGN.md §5): program, `jvm_args`, the natives `-D`,
-/// `-cp <joined classpath>`, `main_class`, expanded `game_args`. Both output
-/// streams are piped: the drain threads in [`crate::process`] require it — an
-/// undrained pipe fills and the JVM blocks on write.
+/// `-cp <joined classpath>`, `main_class`, expanded `game_args`. A wrapper, when
+/// one is set, is the program and takes the java program as its first argument.
+/// Both output streams are piped: the drain threads in [`crate::process`]
+/// require it — an undrained pipe fills and the JVM blocks on write.
 pub(crate) fn build_command(launcher: &Launcher) -> Result<Command, LaunchError> {
     // The entity that joins the classpath expands `${classpath}`, so the joined
     // string and the placeholder can never disagree about the separator.
     let classpath = join_paths(launcher.classpath()).map_err(|source| LaunchError::InvalidClasspath { source })?;
 
-    let mut command = Command::new(launcher.java_path());
+    let mut command = match launcher.wrapper() {
+        Some(wrapper) => {
+            let mut command = Command::new(wrapper);
+            command.arg(launcher.java_path());
+            command
+        }
+        None => Command::new(launcher.java_path()),
+    };
 
     for arg in launcher.jvm_args() {
         command.arg(arg);

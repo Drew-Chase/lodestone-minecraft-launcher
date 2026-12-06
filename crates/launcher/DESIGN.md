@@ -138,6 +138,7 @@ spaces (`C:\Program Files\...`).
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `java_path` | `PathBuf` | yes | Validated absolute, exists, is a file. No `PATH` lookup is performed. |
+| `wrapper` | `Option<PathBuf>` | no | A program the game is started through, with `java_path` as its first argument (e.g. MangoHud's `mangohud`). Validated like `java_path`: absolute, exists, is a file. It must start the java program with `exec`, so the game keeps the pid `GameProcess::id` reports. |
 | `working_directory` | `PathBuf` | yes | Validated to exist and be a directory. Never created by this crate. |
 | `library_directory` | `PathBuf` | yes | Feeds `${library_directory}`. Defaults to empty (unset); no build-time validation. |
 | `natives_directory` | `Option<PathBuf>` | no | Drives `-Djava.library.path=...` and `${natives_directory}`. |
@@ -164,7 +165,8 @@ offending path attached, not at spawn time inside a game session.
 
 Argument order emitted to the JVM:
 
-1. `java_path` (program)
+1. The program: `wrapper` when one is set, with `java_path` as its first argument;
+   otherwise `java_path` itself
 2. `jvm_args` (in order)
 3. `-Djava.library.path=<natives_directory>` — only when set
 4. `-cp <classpath joined>` — separator is `;` on Windows, `:` elsewhere, via

@@ -57,6 +57,11 @@ impl Launcher {
                 path: self.java_path().to_path_buf(),
             });
         }
+        if let Some(wrapper) = self.wrapper()
+            && (!wrapper.is_absolute() || !wrapper.is_file())
+        {
+            return Err(LaunchError::WrapperNotFound { path: wrapper.to_path_buf() });
+        }
         if !self.working_directory().is_dir() {
             return Err(LaunchError::WorkingDirectoryMissing {
                 path: self.working_directory().to_path_buf(),

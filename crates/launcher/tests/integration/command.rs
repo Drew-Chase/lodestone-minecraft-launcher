@@ -137,3 +137,33 @@ fn unknown_unset_and_substring_placeholders_pass_through_untouched() {
     .join(" ");
     assert_eq!(line, expected);
 }
+
+/// A wrapper that announces its own process id and then starts the program it is given in its place, with `exec`, as
+/// MangoHud's `mangohud` does. The game then runs under the id the launch reports, so stopping that id stops the game.
+#[cfg(unix)]
+#[test]
+fn a_wrapper_starts_the_game_in_its_own_process() {
+    let stub = StubJava::echo().unwrap();
+    let wrapper = stub.script("wrapper.sh", "#!/bin/sh\necho \"WRAPPER $$\"\nexec \"$@\"\n");
+    let launcher = builder_for(&stub).wrapper(&wrapper).game_args(["--game-marker"]).build().unwrap();
+
+    let mut process = launch(&launcher).unwrap();
+    let pid = process.id();
+    let events = process.take_events();
+    let mut stdout = Vec::new();
+    while let Ok(event) = events.recv() {
+        if let LaunchEvent::Log {
+            stream: LogStream::Stdout,
+            line,
+        } = event
+        {
+            stdout.push(line);
+        }
+    }
+
+    assert_eq!(stdout.len(), 2, "the wrapper's line, then the game's own arguments");
+    assert_eq!(stdout[0], format!("WRAPPER {pid}"));
+    assert!(stdout[1].starts_with(&format!("-Djava.library.path={}", stub.dir.join("natives").display())));
+    assert!(stdout[1].ends_with("com.stub.Main --game-marker"), "got {:?}", stdout[1]);
+    assert!(process.wait().unwrap().success());
+}
