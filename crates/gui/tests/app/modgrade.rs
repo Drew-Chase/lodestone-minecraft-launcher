@@ -114,3 +114,49 @@ fn a_file_answer_about_another_project_gives_way_to_the_records_project() {
     let grade = subject.grade(&answers).expect("a grade");
     assert_eq!((grade.security, grade.for_file), (Security::Warning, false));
 }
+
+#[test]
+fn the_link_goes_to_the_exact_file_only_when_modgrade_checked_it() {
+    let subject = Subject::of("a.jar".into(), Some(&record("modrinth", "AANobbMI", Some(HASH))), None);
+    let project_answer = answer(subject.project.as_ref().expect("a project"), true, Some(Security::Passed), None);
+
+    let checked: HashMap<String, Answer> = [
+        answer(
+            subject.file.as_ref().expect("a hash"),
+            true,
+            Some(Security::Passed),
+            Some(Security::Passed),
+        ),
+        project_answer.clone(),
+    ]
+    .into_iter()
+    .map(|(key, mut answer)| {
+        if let Some(file) = answer.file.as_mut() {
+            file.sha1 = HASH.to_owned();
+        }
+        (key, answer)
+    })
+    .collect();
+    assert_eq!(
+        subject.grade(&checked).expect("a grade").file,
+        FileCheck::Checked(format!("https://modgrade.com/file/{HASH}"))
+    );
+
+    let pending: HashMap<String, Answer> = [
+        answer(
+            subject.file.as_ref().expect("a hash"),
+            true,
+            Some(Security::NotChecked),
+            Some(Security::NotChecked),
+        ),
+        project_answer.clone(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(subject.grade(&pending).expect("a grade").file, FileCheck::NotChecked);
+
+    let unknown: HashMap<String, Answer> = [answer(subject.file.as_ref().expect("a hash"), false, None, None), project_answer]
+        .into_iter()
+        .collect();
+    assert_eq!(subject.grade(&unknown).expect("a grade").file, FileCheck::NotScanned);
+}

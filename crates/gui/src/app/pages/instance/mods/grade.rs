@@ -29,6 +29,19 @@ pub struct Grade {
     pub for_file: bool,
     /// Whether Modgrade confirms malware in this download.
     pub confirmed: bool,
+    /// What Modgrade knows of this exact file, which decides where the panel's link goes.
+    pub file: FileCheck,
+}
+
+/// What Modgrade knows of the exact file the mod is, apart from its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileCheck {
+    /// Modgrade checked this file; its page is at the address.
+    Checked(String),
+    /// Modgrade knows this file but has not checked it yet.
+    NotChecked,
+    /// Modgrade has no record of this file, or the launcher has no hash of it to ask with.
+    NotScanned,
 }
 
 /// The label, icon, ink and fill a result shows with.
@@ -141,10 +154,19 @@ fn details(grade: &Grade) -> Element<'_, Message> {
             },
             color::text_placeholder(),
         ));
-        body = body.push(
-            TextButton::labeled_icon(Icon::lucide().external_link(), lang::t("modgrade.view"), Variant::Ghost)
-                .on_press(Message::GradeOpen(project.url.clone())),
-        );
+        // The link goes to this exact file when Modgrade checked it, and to the project otherwise, saying why.
+        let (label, url) = match &grade.file {
+            FileCheck::Checked(page) => (lang::t("modgrade.view_file"), page.clone()),
+            FileCheck::NotChecked => {
+                body = body.push(small(lang::t("modgrade.file_not_checked"), color::amber()));
+                (lang::t("modgrade.view_project"), project.url.clone())
+            }
+            FileCheck::NotScanned => {
+                body = body.push(small(lang::t("modgrade.file_not_scanned"), color::amber()));
+                (lang::t("modgrade.view_project"), project.url.clone())
+            }
+        };
+        body = body.push(TextButton::labeled_icon(Icon::lucide().external_link(), label, Variant::Ghost).on_press(Message::GradeOpen(url)));
     }
     // A solid surface at a fixed width, as the runs panel has, so the rows underneath never show through.
     container(body)

@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use iced::Task;
-use lodestone_modgrade::{Answer, Client, Query};
+use lodestone_modgrade::{Answer, Client, Query, Security};
 use tracing::warn;
 
 use super::database::Database;
 use super::mod_actions::Message;
 use super::pages::instance::Tab;
-use super::pages::instance::mods::Grade;
+use super::pages::instance::mods::{FileCheck, Grade};
 use super::shared_library::ModSource;
 use super::{LodestoneAppMessage, LodestoneLauncher};
 
@@ -68,11 +68,17 @@ impl Subject {
             (None, Some(project)) => (project, false),
             (None, None) => return None,
         };
+        let file_check = match file.and_then(|answer| answer.file.as_ref()) {
+            Some(result) if result.result != Security::NotChecked => FileCheck::Checked(lodestone_modgrade::file_page(&result.sha1)),
+            Some(_) => FileCheck::NotChecked,
+            None => FileCheck::NotScanned,
+        };
         Some(Grade {
             security: answer.security()?.clone(),
             project: answer.project.clone().or_else(|| project.and_then(|project| project.project.clone())),
             for_file,
             confirmed: answer.confirmed_malware(),
+            file: file_check,
         })
     }
 }

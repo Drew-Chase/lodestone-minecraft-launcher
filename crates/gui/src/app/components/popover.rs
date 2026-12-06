@@ -287,13 +287,21 @@ impl<Message: Clone + 'static> overlay::Overlay<Message, Theme, BaseRenderer> fo
         }
     }
 
+    /// The content's own cursor, and at least `Idle` anywhere over the panel. iced hides the pointer from the widgets beneath an
+    /// overlay only while the overlay reports an interaction, so a panel that reported none over its text let a hover reach
+    /// the row underneath, and a hint there opened through the panel.
     fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &BaseRenderer) -> mouse::Interaction {
-        match layout.children().next() {
-            Some(panel) => self
-                .content
-                .as_widget()
-                .mouse_interaction(self.tree, panel, cursor, &Rectangle::with_size(Size::INFINITE), renderer),
-            None => mouse::Interaction::None,
+        let Some(panel) = layout.children().next() else {
+            return mouse::Interaction::None;
+        };
+        let content = self
+            .content
+            .as_widget()
+            .mouse_interaction(self.tree, panel, cursor, &Rectangle::with_size(Size::INFINITE), renderer);
+        if content == mouse::Interaction::None && cursor.is_over(panel.bounds()) {
+            mouse::Interaction::Idle
+        } else {
+            content
         }
     }
 

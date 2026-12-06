@@ -23,6 +23,12 @@ pub const BATCH_LIMIT: usize = 100;
 /// The lookup endpoint.
 pub const LOOKUP_URL: &str = "https://modgrade.com/api/v1/projects";
 
+/// The Modgrade page of one file, by its SHA-1. Modgrade's own project pages link their files this way; the API does not name
+/// it, so it is built here, and only for a file a lookup found.
+pub fn file_page(sha1: &str) -> String {
+    format!("https://modgrade.com/file/{}", sha1.to_ascii_lowercase())
+}
+
 /// Splits `queries` into lookups of at most [`BATCH_LIMIT`] values each, dropping repeats.
 pub fn batches(queries: &[Query]) -> Vec<Vec<Query>> {
     let mut unique: Vec<Query> = Vec::with_capacity(queries.len());

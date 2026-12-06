@@ -25,7 +25,7 @@ pub use super::activity::{AccessLog, LogData, LogMessage, ModActivity, Scored};
 pub use dialog::{
     Associate, Dependencies, DependentKind, DependentLine, Dependents, Dialog, Line, Message as DialogMessage, Picked, Switch, scroll_to_release,
 };
-pub use grade::Grade;
+pub use grade::{FileCheck, Grade};
 pub use menu::Action;
 
 use super::GUTTER;

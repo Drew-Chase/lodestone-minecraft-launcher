@@ -22,3 +22,11 @@ fn batches_hold_at_most_the_limit_and_drop_repeats() {
     assert_eq!(split.iter().map(Vec::len).collect::<Vec<_>>(), [100, 100, 50]);
     assert!(batches(&[]).is_empty());
 }
+
+#[test]
+fn a_file_page_is_addressed_by_its_hash() {
+    assert_eq!(
+        file_page("003C114C85CA88EF3362E018DEB6ACA0C682D6A1"),
+        "https://modgrade.com/file/003c114c85ca88ef3362e018deb6aca0c682d6a1"
+    );
+}
