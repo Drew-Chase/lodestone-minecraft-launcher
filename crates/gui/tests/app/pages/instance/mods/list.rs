@@ -85,3 +85,33 @@ fn a_mod_names_its_author_and_version_when_it_declares_them() {
     let line = subtitle(&row);
     assert!(line.contains("jellysquid3") && line.contains("0.5.8"), "got {line}");
 }
+
+/// A release with the fields the update hint reads, and the rest empty.
+fn release(version_number: &str, date: Option<&str>) -> ContentVersion {
+    serde_json::from_value(serde_json::json!({
+        "id": "v",
+        "project_id": null,
+        "name": null,
+        "version_number": version_number,
+        "content_type": "Mod",
+        "minecraft_versions": [],
+        "loaders": [],
+        "downloads": 0,
+        "date": date,
+        "changelog_url": null,
+        "files": [],
+        "changelog": null,
+        "channel": null,
+        "dependencies": [],
+    }))
+    .expect("a release reads")
+}
+
+#[test]
+fn the_update_hint_names_both_versions_and_the_release_day() {
+    let hint = update_hint(Some("1.5.1"), &release("1.5.2.1", Some("2026-12-05T10:00:00Z")));
+    assert!(hint.contains("1.5.1") && hint.contains("1.5.2.1"), "{hint}");
+    assert!(hint.contains("2026-12-05"), "{hint}");
+    let bare = update_hint(None, &release("2.0", Some("soon")));
+    assert!(bare.contains("2.0") && !bare.contains('\n'), "{bare}");
+}

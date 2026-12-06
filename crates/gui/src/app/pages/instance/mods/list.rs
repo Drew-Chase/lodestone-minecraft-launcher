@@ -29,6 +29,7 @@ use crate::app::pages::discover::Source;
 use crate::app::pages::instance::activity::level_colors;
 use crate::app::perf;
 use crate::app::theme::{color, fonts, utility};
+use lodestone_platforms::ContentVersion;
 
 /// The id of the scrollable the list sits in, so a filter change can scroll it back to the top.
 pub const SCROLL_ID: &str = "instance-mods-list";
@@ -149,18 +150,18 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
 
     // A mod with a newer release shows a button that installs it, the same action as the menu's Update row. A locked
     // instance shows none.
+    // It is an arrow alone, and its hint says which release it installs.
     let update = entry.update.as_ref().filter(|_| !state.locked).map(|release| {
-        TextButton::labeled_icon(
-            Icon::lucide().arrow_up(),
-            lang::t_with("instance.mods.menu.update", &[("version", release.version_number.as_str())]),
-            Variant::Primary,
-        )
-        .padding(Padding::new(0.0).left(12.0).right(12.0).top(6.0).bottom(6.0))
-        .disabled(busy)
-        .on_press(Message::Menu {
-            file_name: file.file_name.clone(),
-            action: Some(Action::Update),
-        })
+        let ink = color::primary_on();
+        let button = TextButton::content(utility::icon(Icon::lucide().arrow_up(), 14.0, Some((ink, ink))))
+            .variant(Variant::Primary)
+            .padding(Padding::new(7.0))
+            .disabled(busy)
+            .on_press(Message::Menu {
+                file_name: file.file_name.clone(),
+                action: Some(Action::Update),
+            });
+        hint(button, update_hint(file.version.as_deref(), release))
     });
     let toggle_name = file.file_name.clone();
     let switch = Toggle::new(file.enabled)
@@ -228,6 +229,27 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
         .width(Fill)
         .padding(Padding::new(0.0).left(ROW_INSET).right(ROW_INSET));
     column![context, rule].width(Fill).into()
+}
+
+/// What the Update arrow's hint says: the release it installs, the version it replaces when the jar declares one, and the
+/// day the release came out when the platform says.
+pub fn update_hint(current: Option<&str>, release: &ContentVersion) -> String {
+    let to = release.version_number.as_str();
+    let mut text = match current {
+        Some(from) if !from.is_empty() => lang::t_with("instance.mods.update_hint_from", &[("from", from), ("to", to)]),
+        _ => lang::t_with("instance.mods.update_hint", &[("to", to)]),
+    };
+    if let Some(day) = release.date.as_deref().and_then(release_day) {
+        text.push('\n');
+        text.push_str(&lang::t_with("instance.mods.update_hint_date", &[("date", day.as_str())]));
+    }
+    text
+}
+
+/// The day of an ISO 8601 release date, such as `2026-12-05`.
+fn release_day(date: &str) -> Option<String> {
+    let day = date.get(..10)?;
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok().map(|_| day.to_owned())
 }
 
 /// The chip that counts a mod's logged accesses, coloured by the highest risk among them, with a hint that names it.

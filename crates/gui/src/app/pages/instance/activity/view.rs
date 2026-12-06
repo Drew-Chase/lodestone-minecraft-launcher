@@ -96,7 +96,7 @@ pub fn rows(dialog: &AccessLog) -> Element<'_, LogMessage> {
     }
     let mut lines = column![].spacing(0);
     for entry in entries.iter().take(ROWS_SHOWN) {
-        lines = lines.push(line(entry, dialog.show_mod));
+        lines = lines.push(line(entry, dialog));
     }
     content = content.push(lines);
     if entries.len() > ROWS_SHOWN {
@@ -283,7 +283,7 @@ fn heading(label: &'static str, column: Column, dialog: &AccessLog, width: Lengt
 }
 
 /// One access: its risk, kind and operation, what it touched with the reasons under it, how often, and when last.
-fn line(entry: &Entry, show_mod: bool) -> Element<'_, LogMessage> {
+fn line<'a>(entry: &'a Entry, dialog: &'a AccessLog) -> Element<'a, LogMessage> {
     let kind: Element<'_, LogMessage> = match entry.kind {
         Some(kind) => row![
             utility::icon(kind.icon(), 13.0, Some((color::text_muted(), color::text_muted()))),
@@ -315,20 +315,25 @@ fn line(entry: &Entry, show_mod: bool) -> Element<'_, LogMessage> {
     .spacing(3);
     let mut note = reasons;
     if !entry.via.is_empty() {
-        let via = lang::t_with("activity.via", &[("name", entry.via.as_str())]);
+        let via = lang::t_with("activity.via", &[("name", dialog.name_of(&entry.via))]);
         note = if note.is_empty() { via } else { format!("{note} · {via}") };
     }
     if !note.is_empty() {
         detail = detail.push(Text::new(note).size(11).font(fonts::Inter::REGULAR).color(color::text_muted()));
     }
     let mut content = row![container(risk_badge(&entry.assessment)).width(RISK_WIDTH)];
-    if show_mod {
+    if dialog.show_mod {
+        // A name with no spaces (a jar stem) cannot wrap at a word, so it breaks anywhere rather than run into the next column.
         content = content.push(
-            Text::new(entry.mod_key.as_str())
-                .size(12)
-                .font(fonts::Inter::SEMI_BOLD)
-                .color(color::text_headline())
-                .width(MOD_WIDTH),
+            container(
+                Text::new(dialog.name_of(&entry.mod_key))
+                    .size(12)
+                    .font(fonts::Inter::SEMI_BOLD)
+                    .color(color::text_headline())
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            )
+            .width(MOD_WIDTH)
+            .clip(true),
         );
     }
     let content = content

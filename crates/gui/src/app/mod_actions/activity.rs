@@ -20,12 +20,9 @@ impl LodestoneLauncher {
             .instance_page
             .instance()
             .is_some_and(|instance| instance.settings.resolve(&self.settings_values.instance_defaults).monitor_mods);
-        self.instance_page.mods_mut().open_dialog(Dialog::AccessLog(Box::new(AccessLog::new(
-            name,
-            key.clone(),
-            monitoring,
-            activity::available(),
-        ))));
+        let mut log = AccessLog::new(name, key.clone(), monitoring, activity::available());
+        log.names = self.instance_page.mods().mod_names();
+        self.instance_page.mods_mut().open_dialog(Dialog::AccessLog(Box::new(log)));
         self.load_access_log(key)
     }
 
@@ -70,8 +67,10 @@ impl LodestoneLauncher {
             }
         };
         let monitoring = self.shown_monitoring();
+        let names = self.instance_page.mods().mod_names();
         let table = self.instance_page.logs_mut().activity_mut();
         table.monitoring = monitoring;
+        table.names = names;
         table.set_data(result);
         self.instance_page.mods_mut().set_activity(counts);
     }

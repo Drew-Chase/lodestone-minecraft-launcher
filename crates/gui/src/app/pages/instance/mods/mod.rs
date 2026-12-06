@@ -572,6 +572,17 @@ impl State {
         self.grades = grades;
     }
 
+    /// Each mod's display name, by the key its activity is kept under.
+    pub fn mod_names(&self) -> HashMap<String, String> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let key = crate::app::activity::resolve::key_of(&row.file.file_name, row.file.id.as_deref());
+                (key, row.file.name.clone())
+            })
+            .collect()
+    }
+
     /// Takes what each mod did in the monitored runs, by mod key.
     pub fn set_activity(&mut self, activity: HashMap<String, ModActivity>) {
         self.activity = activity;

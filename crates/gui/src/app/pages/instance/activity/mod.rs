@@ -170,6 +170,8 @@ pub struct AccessLog {
     pub available: bool,
     /// Whether the table lists every mod of the instance, with a Mod column, rather than one mod's log.
     pub show_mod: bool,
+    /// Each mod's display name, by the key its log is kept under. A key with no name here shows as it is.
+    pub names: HashMap<String, String>,
     pub data: Load<LogData>,
     query: String,
     kind: Option<Kind>,
@@ -212,6 +214,7 @@ impl AccessLog {
             monitoring,
             available,
             show_mod: false,
+            names: HashMap::new(),
             data: Load::Loading,
             query: String::new(),
             kind: None,
@@ -264,6 +267,11 @@ impl AccessLog {
         self.refilter();
     }
 
+    /// The name `key` shows as: the mod's display name when the folder holds it, else the key.
+    pub fn name_of<'a>(&'a self, key: &'a str) -> &'a str {
+        self.names.get(key).map_or(key, String::as_str)
+    }
+
     /// The table's lines: the kept rows of the chosen run, or of every run merged by access, that pass the search and the
     /// filters, in the chosen order.
     pub fn entries(&self) -> &[Entry] {
@@ -291,7 +299,7 @@ impl AccessLog {
                 continue;
             }
             let matches = |text: &str| text.to_lowercase().contains(&query);
-            if !query.is_empty() && !matches(&row.target) && !matches(&row.via) && !matches(&row.mod_key) {
+            if !query.is_empty() && !matches(&row.target) && !matches(&row.via) && !matches(&row.mod_key) && !matches(self.name_of(&row.mod_key)) {
                 continue;
             }
             let key = (
