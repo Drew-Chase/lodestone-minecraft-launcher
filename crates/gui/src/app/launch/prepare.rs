@@ -359,7 +359,7 @@ struct Build<'a> {
 
 /// Whether the launch is Forge's module bootstrap, which loads Minecraft from the processed jar its installer writes.
 fn forge_bootstrap(target: &Target, merged: &Manifest) -> bool {
-    target.loader == Loader::Forge
+    matches!(target.loader, Loader::Forge | Loader::NeoForge)
         && matches!(
             merged.main_class.as_deref(),
             Some("cpw.mods.bootstraplauncher.BootstrapLauncher" | "net.minecraftforge.bootstrap.ForgeBootstrap")
