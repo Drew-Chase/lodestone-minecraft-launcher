@@ -5,6 +5,7 @@ pub mod arguments;
 pub mod games;
 pub mod identity;
 pub mod libraries;
+pub mod mangohud;
 pub mod manifest;
 pub mod output;
 pub mod pidfile;

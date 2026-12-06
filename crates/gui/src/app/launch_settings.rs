@@ -96,6 +96,7 @@ pub enum LaunchChange {
     SkipIntegrity(bool),
     PreLaunchHook(String),
     MonitorMods(bool),
+    Mangohud(bool),
 }
 
 /// The global defaults for the launch settings. Every value is set; [`Default`] holds the built-in values.
@@ -118,6 +119,9 @@ pub struct LaunchDefaults {
     pub pre_launch_hook: String,
     /// Whether a launch runs the activity agent, which records the files, addresses and programs each mod touches.
     pub monitor_mods: bool,
+    /// Whether the game runs under MangoHud's overlay. Only Linux has MangoHud, and a launch that asks for it without
+    /// MangoHud installed starts without the overlay.
+    pub mangohud: bool,
     /// How many mod snapshots an instance keeps, when its own setting does not say. Zero turns snapshots off. Kept here with
     /// the other values an instance inherits.
     pub snapshot_limit: u32,
@@ -140,6 +144,7 @@ impl Default for LaunchDefaults {
             skip_integrity: false,
             pre_launch_hook: String::new(),
             monitor_mods: false,
+            mangohud: false,
             snapshot_limit: LIMIT_DEFAULT,
         }
     }
@@ -163,6 +168,7 @@ impl LaunchDefaults {
             LaunchChange::SkipIntegrity(value) => self.skip_integrity = value,
             LaunchChange::PreLaunchHook(value) => self.pre_launch_hook = value,
             LaunchChange::MonitorMods(value) => self.monitor_mods = value,
+            LaunchChange::Mangohud(value) => self.mangohud = value,
         }
     }
 }
@@ -185,6 +191,7 @@ pub struct InstanceSettings {
     pub skip_integrity: Option<bool>,
     pub pre_launch_hook: Option<String>,
     pub monitor_mods: Option<bool>,
+    pub mangohud: Option<bool>,
     /// Whether the Game Version section lists snapshots. Not inherited, and kept by a reset.
     pub snapshots: bool,
     /// How many mod snapshots the instance keeps. `None` inherits the global default.
@@ -217,6 +224,7 @@ impl InstanceSettings {
             LaunchChange::SkipIntegrity(value) => self.skip_integrity = Some(value),
             LaunchChange::PreLaunchHook(value) => self.pre_launch_hook = Some(value),
             LaunchChange::MonitorMods(value) => self.monitor_mods = Some(value),
+            LaunchChange::Mangohud(value) => self.mangohud = Some(value),
         }
     }
 
@@ -237,6 +245,7 @@ impl InstanceSettings {
             self.skip_integrity.is_none(),
             self.pre_launch_hook.is_none(),
             self.monitor_mods.is_none(),
+            self.mangohud.is_none(),
         ]
         .into_iter()
         .filter(|inherited| *inherited)
@@ -270,6 +279,7 @@ impl InstanceSettings {
             skip_integrity: or(&self.skip_integrity, &defaults.skip_integrity),
             pre_launch_hook: or(&self.pre_launch_hook, &defaults.pre_launch_hook),
             monitor_mods: or(&self.monitor_mods, &defaults.monitor_mods),
+            mangohud: or(&self.mangohud, &defaults.mangohud),
         }
     }
 }
@@ -296,6 +306,7 @@ pub struct LaunchSettings {
     pub skip_integrity: bool,
     pub pre_launch_hook: String,
     pub monitor_mods: bool,
+    pub mangohud: bool,
 }
 
 /// Splits `text` into arguments. Whitespace separates them, and double quotes keep a run of words

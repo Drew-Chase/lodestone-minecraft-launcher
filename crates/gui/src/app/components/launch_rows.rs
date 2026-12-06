@@ -17,6 +17,7 @@ use crate::app::components::setting_row;
 use crate::app::components::{Select, TextButton, Toggle, input};
 use crate::app::install::catalog::BundledJava;
 use crate::app::lang;
+use crate::app::launch::mangohud;
 use crate::app::launch_settings::{
     Collector, EnvVar, InstanceSettings, JavaChoice, LaunchChange, LaunchMode, LaunchSettings, Resolution, valid_env_name,
 };
@@ -67,6 +68,7 @@ pub enum Field {
     SkipIntegrity,
     PreLaunchHook,
     MonitorMods,
+    Mangohud,
 }
 
 /// The Java runtimes the select offers. The bundled runtimes come from the platform's list, and System Java is offered
@@ -131,6 +133,7 @@ impl Shown<'_> {
             Field::SkipIntegrity => overrides.skip_integrity.is_none(),
             Field::PreLaunchHook => overrides.pre_launch_hook.is_none(),
             Field::MonitorMods => overrides.monitor_mods.is_none(),
+            Field::Mangohud => overrides.mangohud.is_none(),
         })
     }
 }
@@ -360,7 +363,8 @@ pub fn java_memory<'a, M: Clone + 'static>(shown: Shown<'a>, on: impl Fn(LaunchC
     )
 }
 
-/// The launch mode and the resolution rows. General shows them, and it keeps the window toggles as selects of its own.
+/// The launch mode, resolution and MangoHud overlay rows. General shows them, and it keeps the window toggles as selects of
+/// its own.
 pub fn display_rows<'a, M: Clone + 'static>(
     shown: Shown<'a>,
     draft: &ResolutionDraft,
@@ -387,7 +391,7 @@ pub fn display_rows<'a, M: Clone + 'static>(
     .spacing(10)
     .align_y(alignment::Vertical::Center);
 
-    vec![
+    let mut rows = vec![
         row_of(
             shown.narrow,
             lang::t("instance.settings.launch_mode_label"),
@@ -402,10 +406,12 @@ pub fn display_rows<'a, M: Clone + 'static>(
             resolution,
             shown.inherits(Field::Resolution),
         ),
-    ]
+    ];
+    rows.extend(mangohud_row(shown, on));
+    rows
 }
 
-/// The launch mode, resolution, and the two window toggles.
+/// The launch mode, resolution, the MangoHud overlay, and the two window toggles.
 pub fn window<'a, M: Clone + 'static>(
     shown: Shown<'a>,
     draft: &ResolutionDraft,
@@ -543,6 +549,29 @@ fn monitor_row<'a, M: Clone + 'static>(shown: Shown<'a>, on: impl Fn(LaunchChang
         switch,
         shown.inherits(Field::MonitorMods),
     )
+}
+
+/// The MangoHud overlay row. The overlay is Linux's, so the row is left out elsewhere. Without MangoHud installed the switch
+/// shows off and says how to get it, as the activity monitor's row does without its agent.
+fn mangohud_row<'a, M: Clone + 'static>(shown: Shown<'a>, on: impl Fn(LaunchChange) -> M) -> Option<Element<'a, M>> {
+    if !mangohud::SUPPORTED {
+        return None;
+    }
+    let available = mangohud::available();
+    let hint = if available {
+        lang::t("instance.settings.mangohud_hint")
+    } else {
+        lang::t("instance.settings.mangohud_unavailable")
+    };
+    let overlay = shown.values.mangohud && available;
+    let switch = toggle(overlay, on, LaunchChange::Mangohud).disabled(!available);
+    Some(row_of(
+        shown.narrow,
+        lang::t("instance.settings.mangohud"),
+        Some(hint.to_owned()),
+        switch,
+        shown.inherits(Field::Mangohud),
+    ))
 }
 
 /// The environment variables editor: one row per variable, a name and a value, with a remove button, and an Add

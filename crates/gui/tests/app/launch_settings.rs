@@ -25,7 +25,7 @@ fn built_in_defaults_match_the_reference() {
 #[test]
 fn a_fresh_instance_inherits_every_setting() {
     let settings = InstanceSettings::default();
-    assert_eq!(settings.inherited_count(), 14);
+    assert_eq!(settings.inherited_count(), 15);
     let resolved = settings.resolve(&custom_defaults());
     assert_eq!(resolved.memory_mb, 6144);
     assert_eq!(resolved.game_args, "--demo");
@@ -36,7 +36,7 @@ fn an_override_wins_over_the_default_and_only_its_setting_stops_inheriting() {
     let mut settings = InstanceSettings::default();
     settings.override_with(LaunchChange::Memory(8192));
     settings.override_with(LaunchChange::VerboseLogging(true));
-    assert_eq!(settings.inherited_count(), 12);
+    assert_eq!(settings.inherited_count(), 13);
     let resolved = settings.resolve(&custom_defaults());
     assert_eq!(resolved.memory_mb, 8192);
     assert!(resolved.verbose_logging);
@@ -69,7 +69,7 @@ fn reset_clears_launch_overrides_and_keeps_snapshots() {
     settings.override_with(LaunchChange::JvmArgs("-Dx=1".to_string()));
     settings.override_with(LaunchChange::PreLaunchHook("echo hi".to_string()));
     settings.reset();
-    assert_eq!(settings.inherited_count(), 14);
+    assert_eq!(settings.inherited_count(), 15);
     assert!(settings.snapshots);
 }
 
@@ -150,4 +150,24 @@ fn a_reset_keeps_the_snapshot_limit_and_drops_the_launch_overrides() {
     settings.reset();
     assert_eq!(settings.snapshot_limit, Some(3));
     assert_eq!(settings.memory_mb, None);
+}
+
+#[test]
+fn the_mangohud_overlay_is_inherited_unless_an_instance_overrides_it() {
+    let mut defaults = LaunchDefaults::default();
+    assert!(!defaults.mangohud, "the overlay is off by default");
+    defaults.apply(LaunchChange::Mangohud(true));
+
+    let mut settings = InstanceSettings::default();
+    assert!(settings.resolve(&defaults).mangohud, "a fresh instance follows the default");
+    settings.override_with(LaunchChange::Mangohud(false));
+    assert!(!settings.resolve(&defaults).mangohud, "an override wins over the default");
+    assert_eq!(settings.inherited_count(), 14, "only the overlay stopped inheriting");
+}
+
+#[test]
+fn an_instance_row_saved_before_the_overlay_setting_inherits_it() {
+    let settings: InstanceSettings = serde_json::from_str(r#"{"memory_mb":8192}"#).expect("a row from before the setting parses");
+    assert_eq!(settings.mangohud, None);
+    assert_eq!(settings.memory_mb, Some(8192));
 }

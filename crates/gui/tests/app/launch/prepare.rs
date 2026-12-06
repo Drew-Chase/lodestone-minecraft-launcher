@@ -87,13 +87,44 @@ fn a_follow_choice_runs_the_runtime_the_version_asks_for() {
     assert!(matches!(runtime_of(&JavaChoice::System, &vanilla), Runtime::System));
 }
 
-#[test]
-fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variables() {
+/// The launch `build` describes for `settings`, with the test binary standing in for the Java program and the temporary
+/// folder as the game's folder.
+fn launch_with(settings: LaunchSettings) -> Launcher {
     use crate::app::launch::identity::Identity;
     use crate::app::launch::libraries::Plan;
-    use crate::app::launch_settings::{Collector, EnvVar};
 
     let vanilla = Manifest::parse(r#"{"id":"1.20.1","mainClass":"net.minecraft.client.main.Main"}"#).expect("a minimal manifest parses");
+    let target = Target {
+        instance_id: "test".to_owned(),
+        mc_version: "1.20.1".to_string(),
+        loader: Loader::Vanilla,
+        loader_version: None,
+        version_id: None,
+        directory: std::env::temp_dir(),
+        quick_play: None,
+        settings,
+    };
+    // The launcher checks that its Java program exists, so the test binary stands in for one.
+    let java = std::env::current_exe().expect("the test binary has a path");
+    build(Build {
+        agent: None,
+        paths: &LauncherPaths::default(),
+        target: &target,
+        merged: &vanilla,
+        vanilla: &vanilla,
+        plan: &Plan::default(),
+        log_config: None,
+        identity: &Identity::offline("Drew"),
+        java: &java,
+        natives: std::env::temp_dir(),
+    })
+    .expect("the launch builds")
+}
+
+#[test]
+fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variables() {
+    use crate::app::launch_settings::{Collector, EnvVar};
+
     let mut settings = defaults();
     settings.memory_mb = 6144;
     settings.collector = Collector::Zgc;
@@ -109,31 +140,7 @@ fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variabl
             value: "dropped".to_string(),
         },
     ];
-    let target = Target {
-        instance_id: "test".to_owned(),
-        mc_version: "1.20.1".to_string(),
-        loader: Loader::Vanilla,
-        loader_version: None,
-        version_id: None,
-        directory: std::env::temp_dir(),
-        quick_play: None,
-        settings,
-    };
-    // The launcher checks that its Java program exists, so the test binary stands in for one.
-    let java = std::env::current_exe().expect("the test binary has a path");
-    let launcher = build(Build {
-        agent: None,
-        paths: &LauncherPaths::default(),
-        target: &target,
-        merged: &vanilla,
-        vanilla: &vanilla,
-        plan: &Plan::default(),
-        log_config: None,
-        identity: &Identity::offline("Drew"),
-        java: &java,
-        natives: std::env::temp_dir(),
-    })
-    .expect("the launch builds");
+    let launcher = launch_with(settings);
 
     assert_eq!(
         &launcher.jvm_args()[..2],
@@ -151,4 +158,13 @@ fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variabl
         launcher.env().get("MANGOHUD").map(|value| value.to_string_lossy().into_owned()),
         Some("1".to_string())
     );
+}
+
+#[test]
+fn the_overlay_starts_the_game_through_mangohud_only_when_it_is_asked_for() {
+    assert_eq!(launch_with(defaults()).wrapper(), None, "the overlay is off by default");
+
+    let mut settings = defaults();
+    settings.mangohud = true;
+    assert_eq!(launch_with(settings).wrapper(), crate::app::launch::mangohud::program());
 }

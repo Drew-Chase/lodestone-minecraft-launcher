@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 use super::arguments::{self, Values};
 use super::identity::Identity;
 use super::libraries::{self, Plan};
+use super::mangohud;
 use super::manifest::Manifest;
 use super::rules::Platform;
 use crate::app::activity;
@@ -367,8 +368,8 @@ fn forge_bootstrap(target: &Target, merged: &Manifest) -> bool {
 }
 
 /// The launcher that spawns the game: the Java program, the classpath, the arguments and the
-/// directories the game reads. The instance's launch settings shape the JVM and game arguments, the window and
-/// the environment.
+/// directories the game reads. The instance's launch settings shape the JVM and game arguments, the window, the
+/// environment and whether the MangoHud overlay wraps the game.
 fn build(parts: Build<'_>) -> Result<Launcher, String> {
     let Build {
         paths,
@@ -435,7 +436,7 @@ fn build(parts: Build<'_>) -> Result<Launcher, String> {
     game.extend(split_arguments(&settings.game_args));
     let main_class = merged.main_class.clone().ok_or_else(|| lang::t("launch.no_main_class").to_owned())?;
 
-    Launcher::builder(java, &target.directory)
+    let mut builder = Launcher::builder(java, &target.directory)
         .library_directory(libraries)
         .natives_directory(natives)
         .assets_directory(assets)
@@ -451,9 +452,11 @@ fn build(parts: Build<'_>) -> Result<Launcher, String> {
                 .map(|var| (var.name.clone(), var.value.clone())),
         )
         .launcher_name(LAUNCHER_NAME)
-        .launcher_version(LodestoneLauncher::VERSION)
-        .build()
-        .map_err(|error| error.to_string())
+        .launcher_version(LodestoneLauncher::VERSION);
+    if let Some(program) = mangohud::wrapper_for(settings.mangohud) {
+        builder = builder.wrapper(program);
+    }
+    builder.build().map_err(|error| error.to_string())
 }
 
 /// Readies the activity agent when the instance monitors its mods. A failure is logged and the game starts unmonitored: the
