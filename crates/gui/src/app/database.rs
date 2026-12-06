@@ -2,9 +2,11 @@
 //! database file next to the credential store, schema versioned through
 //! sqlx migrations.
 
+pub mod activity;
 mod added_content;
 mod cache;
 mod mod_checks;
+mod modgrade;
 mod notifications;
 mod pack_files;
 mod pack_update;
@@ -247,6 +249,11 @@ impl Database {
     /// Deletes an instance's row, and the mod records, the pack's file records, cached hashes, world pins and added content it holds. The caller
     /// removes its folder; nothing else refers to the row.
     pub async fn delete_instance(&self, id: &str) -> Result<(), String> {
+        sqlx::query("DELETE FROM mod_activity WHERE instance_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| error.to_string())?;
         sqlx::query("DELETE FROM mod_sources WHERE instance_id = ?")
             .bind(id)
             .execute(&self.pool)

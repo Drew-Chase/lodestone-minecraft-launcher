@@ -29,6 +29,9 @@ pub struct Record {
     /// The seconds of the run already added to its instance's playtime, so a later launcher counts from here.
     #[serde(default)]
     pub credited_seconds: u64,
+    /// The log the activity agent writes for this run, when it is monitored, so a later launcher reads it once the run ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<PathBuf>,
 }
 
 /// The folder the pid files live in: `<config dir>/lodestone/running`.
@@ -40,7 +43,7 @@ pub fn dir() -> Option<PathBuf> {
 
 /// Records a game the launcher has just started. The process start time is read from the process
 /// table now, so a later check can tell this process from another that reuses its id.
-pub fn record_started(instance: &str, pid: u32, started_at: i64) -> Result<(), String> {
+pub fn record_started(instance: &str, pid: u32, started_at: i64, activity: Option<PathBuf>) -> Result<(), String> {
     let dir = dir().ok_or("the config directory is unknown")?;
     let process_started_at = Processes::new().start_time(pid).ok_or_else(|| format!("process {pid} is not running"))?;
     let record = Record {
@@ -49,6 +52,7 @@ pub fn record_started(instance: &str, pid: u32, started_at: i64) -> Result<(), S
         started_at,
         process_started_at,
         credited_seconds: 0,
+        activity,
     };
     write_in(&dir, &record).map_err(|error| error.to_string())
 }

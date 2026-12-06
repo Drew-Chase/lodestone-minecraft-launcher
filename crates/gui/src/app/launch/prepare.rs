@@ -20,6 +20,7 @@ use super::identity::Identity;
 use super::libraries::{self, Plan};
 use super::manifest::Manifest;
 use super::rules::Platform;
+use crate::app::activity;
 use crate::app::install::download::PartReport;
 use crate::app::install::{self, Totals, drive, fraction};
 use crate::app::lang;
@@ -46,6 +47,8 @@ pub enum QuickPlay {
 /// The instance a launch starts, as its database row describes it.
 #[derive(Debug, Clone)]
 pub struct Target {
+    /// The instance's id, which names the folder a monitored run's log waits in.
+    pub instance_id: String,
     pub mc_version: String,
     pub loader: Loader,
     pub loader_version: Option<String>,
@@ -105,6 +108,8 @@ pub struct Progress {
 #[derive(Debug, Clone)]
 pub struct Prepared {
     pub launcher: Launcher,
+    /// The log the activity agent writes, when the run is monitored.
+    pub activity: Option<PathBuf>,
 }
 
 /// Prepares the launch described by `request`, reporting its progress as it goes.
@@ -142,8 +147,10 @@ async fn run(request: Request, progress: &mut ProgressSender<Progress>) -> Resul
     let natives = paths.natives(&merged.id);
     install::ensure::natives(natives.clone(), plan.natives.clone()).await?;
 
+    let activity = monitor(&paths, &target).await;
     let launcher = build(Build {
         paths: &paths,
+        agent: activity.as_ref().map(|run| run.argument.as_str()),
         target: &target,
         merged: &merged,
         vanilla: &vanilla,
@@ -156,7 +163,10 @@ async fn run(request: Request, progress: &mut ProgressSender<Progress>) -> Resul
     if !settings.pre_launch_hook.trim().is_empty() {
         run_hook(settings.pre_launch_hook.clone(), target.directory.clone(), settings.env.clone()).await?;
     }
-    Ok(Prepared { launcher })
+    Ok(Prepared {
+        launcher,
+        activity: activity.map(|run| run.log),
+    })
 }
 
 /// Where the game's Java program comes from.
@@ -333,6 +343,8 @@ pub fn unix_now() -> u64 {
 /// What the launch description is built from.
 struct Build<'a> {
     paths: &'a LauncherPaths,
+    /// The JVM argument that starts the activity agent, when the run is monitored.
+    agent: Option<&'a str>,
     target: &'a Target,
     /// The version the game starts, with its loader folded in.
     merged: &'a Manifest,
@@ -360,6 +372,7 @@ fn forge_bootstrap(target: &Target, merged: &Manifest) -> bool {
 fn build(parts: Build<'_>) -> Result<Launcher, String> {
     let Build {
         paths,
+        agent,
         target,
         merged,
         vanilla,
@@ -405,6 +418,8 @@ fn build(parts: Build<'_>) -> Result<Launcher, String> {
     let mut jvm = vec![format!("-Xmx{}M", settings.memory_mb), settings.collector.flag().to_string()];
     jvm.extend(arguments::jvm(merged, &values, identity, platform));
     jvm.extend(log_config.and_then(|config| arguments::logging(merged, config)));
+    // The agent goes before the player's own arguments, so theirs still come last.
+    jvm.extend(agent.map(str::to_owned));
     jvm.extend(split_arguments(&settings.jvm_args));
     let mut game = arguments::game(merged, &values, identity, platform);
     // Quick play opens the world, or joins the server, at once. Minecraft finds a world by its folder name.
@@ -439,6 +454,29 @@ fn build(parts: Build<'_>) -> Result<Launcher, String> {
         .launcher_version(LodestoneLauncher::VERSION)
         .build()
         .map_err(|error| error.to_string())
+}
+
+/// Readies the activity agent when the instance monitors its mods. A failure is logged and the game starts unmonitored: the
+/// access log is a view, never a reason to keep a game from starting.
+async fn monitor(paths: &LauncherPaths, target: &Target) -> Option<activity::RunFiles> {
+    if !target.settings.monitor_mods || !activity::available() {
+        return None;
+    }
+    let (paths, instance, directory) = (paths.clone(), target.instance_id.clone(), target.directory.clone());
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    let prepared = tokio::task::spawn_blocking(move || activity::prepare_run(&paths, &instance, &directory, started))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
+    match prepared {
+        Ok(run) => Some(run),
+        Err(error) => {
+            tracing::warn!("The game starts without the activity agent: {error}");
+            None
+        }
+    }
 }
 
 /// The arguments that size the window, and make it fullscreen when the launch mode asks for it.

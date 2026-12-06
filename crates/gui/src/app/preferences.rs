@@ -352,6 +352,9 @@ pub struct Privacy {
     pub filesystem_access: bool,
     pub network_access: bool,
     pub hardware_access: bool,
+    /// Whether the Mods tab asks Modgrade about each mod, by its file hash and project id. Unlike the switches above, this one is
+    /// enforced: while it is off, nothing is sent to Modgrade and no badge shows.
+    pub modgrade_checks: bool,
 }
 
 impl Default for Privacy {
@@ -363,6 +366,7 @@ impl Default for Privacy {
             filesystem_access: true,
             network_access: true,
             hardware_access: false,
+            modgrade_checks: true,
         }
     }
 }

@@ -66,6 +66,7 @@ pub enum Field {
     VerboseLogging,
     SkipIntegrity,
     PreLaunchHook,
+    MonitorMods,
 }
 
 /// The Java runtimes the select offers. The bundled runtimes come from the platform's list, and System Java is offered
@@ -129,6 +130,7 @@ impl Shown<'_> {
             Field::VerboseLogging => overrides.verbose_logging.is_none(),
             Field::SkipIntegrity => overrides.skip_integrity.is_none(),
             Field::PreLaunchHook => overrides.pre_launch_hook.is_none(),
+            Field::MonitorMods => overrides.monitor_mods.is_none(),
         })
     }
 }
@@ -517,10 +519,30 @@ pub fn advanced_rows<'a, M: Clone + 'static>(shown: Shown<'a>, on: impl Fn(Launc
             shown.narrow,
             lang::t("instance.settings.skip_integrity"),
             Some(lang::t("instance.settings.skip_integrity_hint").to_owned()),
-            toggle(integrity, on, LaunchChange::SkipIntegrity),
+            toggle(integrity, on.clone(), LaunchChange::SkipIntegrity),
             shown.inherits(Field::SkipIntegrity),
         ),
+        monitor_row(shown, on),
     ]
+}
+
+/// The Monitor mod activity row. A build made without the activity agent shows the switch off and says why.
+fn monitor_row<'a, M: Clone + 'static>(shown: Shown<'a>, on: impl Fn(LaunchChange) -> M) -> Element<'a, M> {
+    let available = crate::app::activity::available();
+    let hint = if available {
+        lang::t("instance.settings.monitor_mods_hint")
+    } else {
+        lang::t("instance.settings.monitor_mods_unavailable")
+    };
+    let monitor = shown.values.monitor_mods && available;
+    let switch = toggle(monitor, on, LaunchChange::MonitorMods).disabled(!available);
+    row_of(
+        shown.narrow,
+        lang::t("instance.settings.monitor_mods"),
+        Some(hint.to_owned()),
+        switch,
+        shown.inherits(Field::MonitorMods),
+    )
 }
 
 /// The environment variables editor: one row per variable, a name and a value, with a remove button, and an Add

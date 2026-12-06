@@ -38,6 +38,7 @@ sha1 = "0.10"
 similar = "3"
 reqwest = { workspace = true }
 lodestone_net = { path = "../net" }
+lodestone_modgrade = { path = "../modgrade" }
 lodestone_fs = { path = "../fsutil" }
 simple_download_utility = { workspace = true }
 base64 = { workspace = true }

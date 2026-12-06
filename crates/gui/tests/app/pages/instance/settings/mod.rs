@@ -60,7 +60,7 @@ fn an_override_shows_its_own_value_beside_the_defaults() {
     instance.settings.override_with(LaunchChange::Memory(8192));
     let state = synced(&instance);
     assert_eq!(state.resolved.as_ref().map(|values| values.memory_mb), Some(8192));
-    assert_eq!(state.overrides.as_ref().map(InstanceSettings::inherited_count), Some(12));
+    assert_eq!(state.overrides.as_ref().map(InstanceSettings::inherited_count), Some(13));
 }
 
 #[test]

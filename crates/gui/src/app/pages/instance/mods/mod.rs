@@ -6,7 +6,9 @@
 //! The folder is read by [`super::files`]. The root reads each mod's recorded source, checks the mods against their
 //! platforms, and carries out the actions the menu and the dialogs ask for. The tab applies what comes back.
 
+mod access_log;
 mod dialog;
+mod grade;
 mod list;
 mod menu;
 mod toolbar;
@@ -19,9 +21,11 @@ use iced::widget::{Id, Text, column, container, image, operation, responsive};
 use iced::{Element, Fill, Padding, Task};
 use lodestone_platforms::ContentVersion;
 
+pub use access_log::{AccessLog, LogData, LogMessage, Scored};
 pub use dialog::{
     Associate, Dependencies, DependentKind, DependentLine, Dependents, Dialog, Line, Message as DialogMessage, Picked, Switch, scroll_to_release,
 };
+pub use grade::Grade;
 pub use menu::Action;
 
 use super::GUTTER;
@@ -110,6 +114,10 @@ pub struct State {
     snapshots_enabled: bool,
     /// Whether the instance's update checks are off. While they are, no mod shows an update.
     updates_disabled: bool,
+    /// What Modgrade said of each mod, by file name. Empty while the Modgrade checks are off.
+    grades: HashMap<String, Grade>,
+    /// The file name of the mod whose Modgrade panel is open, if any.
+    grade_open: Option<String>,
 }
 
 /// The key of the platform project a record names, by platform and project id.
@@ -165,6 +173,12 @@ pub enum Message {
     Menu { file_name: String, action: Option<Action> },
     /// A message of the dialog on top of the tab.
     Dialog(DialogMessage),
+    /// A mod's Modgrade badge was pressed, by file name. It opens the badge's panel, or closes it.
+    GradeToggle(String),
+    /// A press outside the open Modgrade panel, or Escape.
+    GradeDismiss,
+    /// The panel's link to Modgrade was pressed. The root opens the address.
+    GradeOpen(String),
 }
 
 impl State {
@@ -460,11 +474,20 @@ impl State {
             }
             Message::Scrolled(offset) => {
                 self.scroll_y = offset.max(0.0);
+                self.grade_open = None;
                 Task::none()
             }
             // The root answers these: a press opens a mod's page or its search, a menu row runs an action, Update all
             // installs the newer releases, and Add opens Discover.
-            Message::Add | Message::UpdateAll | Message::Snapshot | Message::Open(_) | Message::Menu { .. } => Task::none(),
+            Message::Add | Message::UpdateAll | Message::Snapshot | Message::Open(_) | Message::Menu { .. } | Message::GradeOpen(_) => Task::none(),
+            Message::GradeToggle(file_name) => {
+                self.grade_open = (self.grade_open.as_deref() != Some(file_name.as_str())).then_some(file_name);
+                Task::none()
+            }
+            Message::GradeDismiss => {
+                self.grade_open = None;
+                Task::none()
+            }
             Message::Dialog(message) => {
                 match message {
                     DialogMessage::Close => self.dialog = None,
@@ -532,6 +555,24 @@ impl State {
             .filter(|row| row.update.is_some() && row.source.is_some() && !self.busy.contains(&row.file.file_name))
             .map(|row| row.file.file_name.clone())
             .collect()
+    }
+
+    /// Each mod's file name and recorded source, which the root asks Modgrade about.
+    pub fn grade_subjects(&self) -> Vec<(String, Option<ModSource>)> {
+        self.rows.iter().map(|row| (row.file.file_name.clone(), row.source.clone())).collect()
+    }
+
+    /// Takes what Modgrade said of the mods, by file name, in place of what it said before.
+    pub fn set_grades(&mut self, grades: HashMap<String, Grade>) {
+        if self.grade_open.as_ref().is_some_and(|open| !grades.contains_key(open)) {
+            self.grade_open = None;
+        }
+        self.grades = grades;
+    }
+
+    /// What Modgrade said of the mod `file_name`, when it said anything.
+    pub fn grade(&self, file_name: &str) -> Option<&Grade> {
+        self.grades.get(file_name)
     }
 
     /// Records whether the updates Update all started are still running.

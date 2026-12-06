@@ -11,6 +11,7 @@ use iced::widget::{Space, Text, column, container, image, mouse_area, row};
 use iced::{Background, Border, Color, Element, Fill, Length, Padding, alignment, mouse};
 use iced_color_extension::rgb;
 
+use super::grade;
 use super::menu::{self, Menu};
 use super::{Action, Message, Row, State};
 use crate::app::components::badge::Badge;
@@ -177,6 +178,11 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
         });
 
     let mut body = row![tile, details, Space::new().width(Fill)];
+    // What Modgrade said of the mod sits before its Update button and switch, and opens its details when pressed.
+    if let Some(grade) = state.grade(&file.file_name) {
+        let open = state.grade_open.as_deref() == Some(file.file_name.as_str());
+        body = body.push(grade::badge(&file.file_name, grade, open));
+    }
     if let Some(update) = update {
         body = body.push(update);
     }

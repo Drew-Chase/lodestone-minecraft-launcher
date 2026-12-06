@@ -3,6 +3,7 @@
 //! refresh that launches wait for, and which runs the title bar and sidebar show.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,8 @@ pub struct Running {
     pub since: Instant,
     /// The seconds of this run already added to its instance's playtime.
     pub credited: u64,
+    /// The log the activity agent writes, when the run is monitored. It is read once the run ends.
+    pub activity: Option<PathBuf>,
 }
 
 /// The playtime a run has earned since it was last credited, for a checkpoint to add to its instance.
@@ -248,7 +251,7 @@ impl Games {
 
     /// Records a run the process has started, under the preparation's `serial`, and clears its
     /// console. Returns the process id.
-    pub fn start(&mut self, instance: &str, serial: u64, process: GameProcess, started: DateTime<Local>) -> u32 {
+    pub fn start(&mut self, instance: &str, serial: u64, process: GameProcess, started: DateTime<Local>, activity: Option<PathBuf>) -> u32 {
         let pid = process.id();
         self.console.insert(serial, VecDeque::new());
         self.running.insert(
@@ -260,6 +263,7 @@ impl Games {
                 started,
                 since: Instant::now(),
                 credited: 0,
+                activity,
             },
         );
         pid
@@ -277,6 +281,7 @@ impl Games {
                 instance: record.instance.clone(),
                 pid: record.pid,
                 credited: record.credited_seconds,
+                activity: record.activity.clone(),
                 process: Process::Reattached(record),
                 started,
                 since,

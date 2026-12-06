@@ -60,11 +60,16 @@ impl Database {
 }
 
 impl Database {
-    /// Empties the caches the database keeps for mods: the kept update checks, the jars' hashes and the mod index. All are
-    /// worked out again when next needed. The records of where each mod came from stay.
+    /// Empties the caches the database keeps for mods: the kept update checks, the jars' hashes, the mod index and Modgrade's
+    /// answers. All are worked out again when next needed. The records of where each mod came from stay.
     pub async fn clear_mod_caches(&self) -> Result<(), String> {
         let mut transaction = self.pool.begin().await.map_err(|error| error.to_string())?;
-        for table in ["DELETE FROM mod_update_checks", "DELETE FROM jar_hashes", "DELETE FROM cache_mod_index"] {
+        for table in [
+            "DELETE FROM mod_update_checks",
+            "DELETE FROM jar_hashes",
+            "DELETE FROM cache_mod_index",
+            "DELETE FROM cache_modgrade",
+        ] {
             sqlx::query(table).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
         }
         transaction.commit().await.map_err(|error| error.to_string())

@@ -26,10 +26,13 @@ use super::pages::discover::{AddRequest, InstanceChoice, Project, Source, load_i
 use super::pages::instance::Tab;
 use super::pages::instance::files;
 use super::pages::instance::files::ModFile;
-use super::pages::instance::mods::{Action, Associate, Dependencies, Dialog, DialogMessage, Line, Picked, Switch, project_key, scroll_to_release};
+use super::pages::instance::mods::{
+    Action, Associate, Dependencies, Dialog, DialogMessage, Line, LogData, LogMessage, Picked, Switch, project_key, scroll_to_release,
+};
 use super::pages::resource::{Listing, Load};
 use super::reveal::reveal_file;
 use super::shared_library::ModSource;
+mod activity;
 mod delete;
 mod deps;
 mod link;
@@ -171,6 +174,26 @@ pub enum Message {
     },
     /// The wait for the next check of the Mods tab's mods, which came too soon after the last one, has ended.
     ChecksDue,
+    /// A mod's access log was read and scored, or could not be.
+    AccessLog {
+        generation: u64,
+        key: String,
+        result: Result<LogData, String>,
+    },
+    /// A mod's access log was cleared, or could not be.
+    LogCleared {
+        generation: u64,
+        key: String,
+        result: Result<(), String>,
+    },
+    /// The run logs of these instances were read into the database.
+    ActivityRead { instances: Vec<String> },
+    /// Modgrade said what it knows of the mods of `instance`, by file name, or could not be asked.
+    Graded {
+        generation: u64,
+        instance: String,
+        result: Result<HashMap<String, crate::app::pages::instance::mods::Grade>, String>,
+    },
 }
 
 /// The releases of a project picked for a link, the one that fits the jar best, and the jar's SHA-1.
@@ -415,7 +438,7 @@ impl LodestoneLauncher {
                     Ok(records) => self.instance_page.mods_mut().apply_sources(records),
                     Err(error) => warn!("reading the mods' sources failed: {error}"),
                 }
-                self.project_icons(generation)
+                Task::batch([self.project_icons(generation), self.modgrade_due()])
             }
             Message::ProjectIcon { generation, key, handle } if self.mods_fresh(generation) => {
                 if let Some(handle) = handle {
@@ -536,6 +559,20 @@ impl LodestoneLauncher {
                 self.mod_check_timer = false;
                 self.mods_checks_due()
             }
+            Message::AccessLog { generation, key, result } if self.mods_fresh(generation) => {
+                self.access_log_read(&key, result);
+                Task::none()
+            }
+            Message::LogCleared { generation, key, result } if self.mods_fresh(generation) => self.access_log_cleared(key, result),
+            Message::ActivityRead { instances } => self.activity_read(&instances),
+            Message::Graded {
+                generation,
+                instance,
+                result,
+            } => {
+                self.modgrade_answered(generation, &instance, result);
+                Task::none()
+            }
             // An answer for an instance the page no longer shows.
             _ => Task::none(),
         }
@@ -591,6 +628,7 @@ impl LodestoneLauncher {
             Some(Action::Switch) => self.open_switch(file_name),
             Some(Action::Dependencies) => self.open_dependencies(file_name),
             Some(Action::Dependents) => self.open_dependents(file_name),
+            Some(Action::AccessLog) => self.open_access_log(file_name),
             Some(Action::Associate) => self.open_link(file_name),
             Some(Action::Reveal) => self.reveal_mod(&file_name),
             Some(Action::Delete) => self.ask_mod_delete(file_name),
@@ -623,7 +661,9 @@ impl LodestoneLauncher {
             DialogMessage::Confirm => self.confirm_link(),
             DialogMessage::Use(index) => self.use_release(index),
             DialogMessage::Open(index) => self.open_dependency(index),
-            DialogMessage::Close | DialogMessage::Query(_) | DialogMessage::Choose(_) | DialogMessage::Back => Task::none(),
+            DialogMessage::Log(LogMessage::Clear) => self.clear_access_log(),
+            DialogMessage::Log(LogMessage::Monitor) => self.monitor_from_log(),
+            DialogMessage::Close | DialogMessage::Query(_) | DialogMessage::Choose(_) | DialogMessage::Back | DialogMessage::Log(_) => Task::none(),
         }
     }
 }

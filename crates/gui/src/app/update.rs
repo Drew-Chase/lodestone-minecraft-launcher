@@ -352,13 +352,14 @@ impl LodestoneLauncher {
                     .instance_page
                     .update(InstanceMessage::TabSelected(tab))
                     .map(LodestoneAppMessage::Instance);
-                Task::batch([select, self.mods_checks_due()])
+                Task::batch([select, self.mods_checks_due(), self.modgrade_due()])
             }
             // An in-place update is writing the mods folder, so the mods cannot be switched or removed until it ends.
             LodestoneAppMessage::Instance(InstanceMessage::Mods(
                 mods::Message::Toggle { .. } | mods::Message::Menu { .. } | mods::Message::UpdateAll,
             )) if self.shown_instance_updating() => self.alerts.show(Alert::warn(lang::t("pack_update.busy.working"))).discard(),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Open(file_name))) => self.mod_row_pressed(file_name),
+            LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::GradeOpen(url))) => super::instances::open_source(url),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Toggle { file_name, enabled })) => self.mod_toggle(file_name, enabled),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Menu { file_name, action })) => {
                 self.mod_menu_action(file_name, action)
@@ -607,10 +608,13 @@ impl LodestoneLauncher {
         self.settings_values = values.clone();
         self.library.set_hero_rule(values.hero);
         self.refresh_instance_page();
-        match self.settings_saves.request(SETTINGS_KEY, values) {
+        // The Modgrade switch takes effect at once: off hides the badges, on asks about the shown mods.
+        let grades = self.modgrade_due();
+        let write = match self.settings_saves.request(SETTINGS_KEY, values) {
             Some(values) => write_settings(values),
             None => Task::none(),
-        }
+        };
+        Task::batch([write, grades])
     }
 
     /// Finishes a write of the settings. The newest values that arrived during it are written next. A failed write is

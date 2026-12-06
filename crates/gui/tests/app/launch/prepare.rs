@@ -110,6 +110,7 @@ fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variabl
         },
     ];
     let target = Target {
+        instance_id: "test".to_owned(),
         mc_version: "1.20.1".to_string(),
         loader: Loader::Vanilla,
         loader_version: None,
@@ -121,6 +122,7 @@ fn the_launch_carries_the_instance_memory_collector_arguments_window_and_variabl
     // The launcher checks that its Java program exists, so the test binary stands in for one.
     let java = std::env::current_exe().expect("the test binary has a path");
     let launcher = build(Build {
+        agent: None,
         paths: &LauncherPaths::default(),
         target: &target,
         merged: &vanilla,

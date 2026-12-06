@@ -95,6 +95,7 @@ pub enum LaunchChange {
     VerboseLogging(bool),
     SkipIntegrity(bool),
     PreLaunchHook(String),
+    MonitorMods(bool),
 }
 
 /// The global defaults for the launch settings. Every value is set; [`Default`] holds the built-in values.
@@ -115,6 +116,8 @@ pub struct LaunchDefaults {
     pub verbose_logging: bool,
     pub skip_integrity: bool,
     pub pre_launch_hook: String,
+    /// Whether a launch runs the activity agent, which records the files, addresses and programs each mod touches.
+    pub monitor_mods: bool,
     /// How many mod snapshots an instance keeps, when its own setting does not say. Zero turns snapshots off. Kept here with
     /// the other values an instance inherits.
     pub snapshot_limit: u32,
@@ -136,6 +139,7 @@ impl Default for LaunchDefaults {
             verbose_logging: false,
             skip_integrity: false,
             pre_launch_hook: String::new(),
+            monitor_mods: false,
             snapshot_limit: LIMIT_DEFAULT,
         }
     }
@@ -158,6 +162,7 @@ impl LaunchDefaults {
             LaunchChange::VerboseLogging(value) => self.verbose_logging = value,
             LaunchChange::SkipIntegrity(value) => self.skip_integrity = value,
             LaunchChange::PreLaunchHook(value) => self.pre_launch_hook = value,
+            LaunchChange::MonitorMods(value) => self.monitor_mods = value,
         }
     }
 }
@@ -179,6 +184,7 @@ pub struct InstanceSettings {
     pub verbose_logging: Option<bool>,
     pub skip_integrity: Option<bool>,
     pub pre_launch_hook: Option<String>,
+    pub monitor_mods: Option<bool>,
     /// Whether the Game Version section lists snapshots. Not inherited, and kept by a reset.
     pub snapshots: bool,
     /// How many mod snapshots the instance keeps. `None` inherits the global default.
@@ -210,6 +216,7 @@ impl InstanceSettings {
             LaunchChange::VerboseLogging(value) => self.verbose_logging = Some(value),
             LaunchChange::SkipIntegrity(value) => self.skip_integrity = Some(value),
             LaunchChange::PreLaunchHook(value) => self.pre_launch_hook = Some(value),
+            LaunchChange::MonitorMods(value) => self.monitor_mods = Some(value),
         }
     }
 
@@ -229,6 +236,7 @@ impl InstanceSettings {
             self.verbose_logging.is_none(),
             self.skip_integrity.is_none(),
             self.pre_launch_hook.is_none(),
+            self.monitor_mods.is_none(),
         ]
         .into_iter()
         .filter(|inherited| *inherited)
@@ -261,6 +269,7 @@ impl InstanceSettings {
             verbose_logging: or(&self.verbose_logging, &defaults.verbose_logging),
             skip_integrity: or(&self.skip_integrity, &defaults.skip_integrity),
             pre_launch_hook: or(&self.pre_launch_hook, &defaults.pre_launch_hook),
+            monitor_mods: or(&self.monitor_mods, &defaults.monitor_mods),
         }
     }
 }
@@ -286,6 +295,7 @@ pub struct LaunchSettings {
     pub verbose_logging: bool,
     pub skip_integrity: bool,
     pub pre_launch_hook: String,
+    pub monitor_mods: bool,
 }
 
 /// Splits `text` into arguments. Whitespace separates them, and double quotes keep a run of words

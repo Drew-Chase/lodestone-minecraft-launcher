@@ -17,6 +17,7 @@ fn record(instance: &str) -> Record {
         started_at: 1_700_000_000,
         process_started_at: 1_700_000_000,
         credited_seconds: 0,
+        activity: None,
     }
 }
 

@@ -1,3 +1,4 @@
+mod activity;
 mod appearance_cache;
 mod auth;
 mod boot;
@@ -26,6 +27,7 @@ mod lock;
 mod message;
 mod mod_actions;
 mod mod_sources;
+mod modgrade;
 mod new_instance;
 mod news;
 mod notifications;
@@ -145,6 +147,8 @@ pub struct LodestoneLauncher {
     mod_check_saves: KeyedWriter<String, mod_actions::ModCheck>,
     /// The updates Update all still has to run on the instance the page shows, while it runs.
     mod_update_queue: Option<mod_actions::UpdateQueue>,
+    /// The instances whose mods Modgrade is being asked about, so a second ask waits for the first.
+    modgrading: std::collections::HashSet<String>,
     settings: Settings,
     /// The Discover page: the platform searches, and the results on screen.
     discover: Discover,
@@ -272,6 +276,7 @@ impl Default for LodestoneLauncher {
             mod_check_timer: false,
             mod_check_saves: KeyedWriter::default(),
             mod_update_queue: None,
+            modgrading: std::collections::HashSet::new(),
             settings: Settings::default(),
             discover: {
                 let mut discover = Discover::new(discover::opening_source());

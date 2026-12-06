@@ -25,7 +25,7 @@ fn built_in_defaults_match_the_reference() {
 #[test]
 fn a_fresh_instance_inherits_every_setting() {
     let settings = InstanceSettings::default();
-    assert_eq!(settings.inherited_count(), 13);
+    assert_eq!(settings.inherited_count(), 14);
     let resolved = settings.resolve(&custom_defaults());
     assert_eq!(resolved.memory_mb, 6144);
     assert_eq!(resolved.game_args, "--demo");
@@ -36,7 +36,7 @@ fn an_override_wins_over_the_default_and_only_its_setting_stops_inheriting() {
     let mut settings = InstanceSettings::default();
     settings.override_with(LaunchChange::Memory(8192));
     settings.override_with(LaunchChange::VerboseLogging(true));
-    assert_eq!(settings.inherited_count(), 11);
+    assert_eq!(settings.inherited_count(), 12);
     let resolved = settings.resolve(&custom_defaults());
     assert_eq!(resolved.memory_mb, 8192);
     assert!(resolved.verbose_logging);
@@ -69,7 +69,7 @@ fn reset_clears_launch_overrides_and_keeps_snapshots() {
     settings.override_with(LaunchChange::JvmArgs("-Dx=1".to_string()));
     settings.override_with(LaunchChange::PreLaunchHook("echo hi".to_string()));
     settings.reset();
-    assert_eq!(settings.inherited_count(), 13);
+    assert_eq!(settings.inherited_count(), 14);
     assert!(settings.snapshots);
 }
 

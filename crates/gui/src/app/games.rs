@@ -144,6 +144,7 @@ impl LodestoneLauncher {
         let request = Request {
             paths: self.paths.clone(),
             target: Target {
+                instance_id: instance.id.clone(),
                 mc_version: instance.mc_version.clone(),
                 loader: instance.loader,
                 loader_version: instance.loader_version.clone(),
@@ -324,14 +325,15 @@ impl LodestoneLauncher {
         };
         let events = process.take_events();
         let started = Local::now();
-        let pid = self.games.start(id, serial, process, started);
+        let activity = prepared.activity.clone();
+        let pid = self.games.start(id, serial, process, started, activity.clone());
         info!("Started {id} as run {serial}");
 
         let instance = id.to_string();
         let record: Task<LodestoneAppMessage> = Task::future(async move {
             let recorded = tokio::task::spawn_blocking({
                 let instance = instance.clone();
-                move || pidfile::record_started(&instance, pid, started.timestamp())
+                move || pidfile::record_started(&instance, pid, started.timestamp(), activity)
             })
             .await;
             match recorded {
@@ -381,6 +383,9 @@ impl LodestoneLauncher {
         // Only the time since the last checkpoint is still owed: the rest was credited as it went.
         let seconds = run.since.elapsed().as_secs().saturating_sub(run.credited);
         let mut tasks = vec![self.credit_game_time(&id, seconds), remove_pid_file(run.pid)];
+        if let Some(log) = run.activity.clone() {
+            tasks.push(self.ingest_activity(&id, log));
+        }
         // The last run of an instance brings the window back when the instance hid it, and quits the launcher when
         // the instance asks for that. The quit waits for the tasks above, so the playtime and state are saved first.
         let mut quit = false;
@@ -422,6 +427,9 @@ impl LodestoneLauncher {
         };
         let mut tasks = Vec::new();
         let mut playing = Vec::new();
+        // The run logs no live game is still writing are from runs that ended while no launcher watched. They are read now.
+        let live: Vec<_> = records.iter().filter_map(|record| record.activity.clone()).collect();
+        tasks.push(self.sweep_activity(live));
         for record in records {
             let started = DateTime::<Utc>::from_timestamp(record.started_at, 0).map_or_else(Local::now, |utc| utc.with_timezone(&Local));
             let id = record.instance.clone();

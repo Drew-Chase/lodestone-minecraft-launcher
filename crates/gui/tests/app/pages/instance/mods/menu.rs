@@ -56,10 +56,17 @@ fn library(source: bool) -> Row {
 }
 
 #[test]
-fn an_unassociated_mod_offers_only_associating_and_deleting() {
+fn an_unassociated_mod_offers_its_log_associating_and_deleting() {
     assert_eq!(
         menu(&row(false, false), false, false).actions,
-        [Some(Action::Associate), Some(Action::Reveal), None, Some(Action::Delete)]
+        [
+            Some(Action::AccessLog),
+            None,
+            Some(Action::Associate),
+            Some(Action::Reveal),
+            None,
+            Some(Action::Delete)
+        ]
     );
 }
 
@@ -70,6 +77,7 @@ fn an_associated_mod_offers_switching_and_its_dependencies() {
         [
             Some(Action::Switch),
             Some(Action::Dependencies),
+            Some(Action::AccessLog),
             None,
             Some(Action::Associate),
             Some(Action::Reveal),
@@ -87,6 +95,7 @@ fn an_update_leads_the_menu_when_the_platform_has_one() {
             Some(Action::Update),
             Some(Action::Switch),
             Some(Action::Dependencies),
+            Some(Action::AccessLog),
             None,
             Some(Action::Associate),
             Some(Action::Reveal),
@@ -124,15 +133,21 @@ fn every_item_has_its_action_in_the_same_place() {
 fn a_locked_mod_offers_no_update_switch_or_delete() {
     assert_eq!(
         menu(&row(true, true), false, true).actions,
-        [Some(Action::Dependencies), None, Some(Action::Associate), Some(Action::Reveal)]
+        [
+            Some(Action::Dependencies),
+            Some(Action::AccessLog),
+            None,
+            Some(Action::Associate),
+            Some(Action::Reveal)
+        ]
     );
 }
 
 #[test]
-fn a_locked_unassociated_mod_offers_only_associating_and_revealing() {
+fn a_locked_unassociated_mod_offers_its_log_associating_and_revealing() {
     assert_eq!(
         menu(&row(false, false), false, true).actions,
-        [Some(Action::Associate), Some(Action::Reveal)]
+        [Some(Action::AccessLog), None, Some(Action::Associate), Some(Action::Reveal)]
     );
 }
 
@@ -153,6 +168,7 @@ fn a_library_offers_its_dependents_after_its_dependencies() {
             Some(Action::Switch),
             Some(Action::Dependencies),
             Some(Action::Dependents),
+            Some(Action::AccessLog),
             None,
             Some(Action::Associate),
             Some(Action::Reveal),
@@ -168,6 +184,7 @@ fn a_library_without_a_source_offers_its_dependents_alone() {
         menu(&library(false), false, false).actions,
         [
             Some(Action::Dependents),
+            Some(Action::AccessLog),
             None,
             Some(Action::Associate),
             Some(Action::Reveal),
@@ -184,6 +201,7 @@ fn a_locked_library_still_offers_its_dependents() {
         [
             Some(Action::Dependencies),
             Some(Action::Dependents),
+            Some(Action::AccessLog),
             None,
             Some(Action::Associate),
             Some(Action::Reveal)

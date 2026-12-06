@@ -23,6 +23,7 @@ fn own_record(instance: &str) -> Record {
         started_at: 1_700_000_000,
         process_started_at,
         credited_seconds: 0,
+        activity: None,
     }
 }
 
@@ -120,6 +121,7 @@ fn a_spawned_game_is_found_again_through_its_record_and_killed_through_it() {
         started_at: 1_700_000_000,
         process_started_at,
         credited_seconds: 0,
+        activity: None,
     };
     write_in(&dir, &record).expect("the record is written");
 

@@ -12,6 +12,7 @@ use iced_color_extension::rgb;
 use lodestone_loaders::ModDependencyKind;
 use lodestone_platforms::{ContentVersion, DependencyKind, SearchResult};
 
+use super::access_log::{self, AccessLog, LogMessage};
 use crate::app::components::badge::Badge;
 use crate::app::components::button::Variant;
 use crate::app::components::modal::Modal;
@@ -37,6 +38,7 @@ pub enum Dialog {
     Switch(Switch),
     Dependencies(Dependencies),
     Dependents(Dependents),
+    AccessLog(Box<AccessLog>),
 }
 
 /// A dialog's messages. The tab handles the local ones, and the root carries out the rest.
@@ -62,12 +64,17 @@ pub enum Message {
     Use(usize),
     /// Opens the resource page of the dependency at this index.
     Open(usize),
+    /// A control of the access log.
+    Log(LogMessage),
 }
 
 impl Message {
     /// Whether the tab handles the message itself, without the root.
     pub fn is_local(&self) -> bool {
-        matches!(self, Message::Close | Message::Query(_) | Message::Choose(_) | Message::Back)
+        match self {
+            Message::Log(message) => message.is_local(),
+            _ => matches!(self, Message::Close | Message::Query(_) | Message::Choose(_) | Message::Back),
+        }
     }
 }
 
@@ -207,6 +214,7 @@ impl Dialog {
                 }
             }
             (Dialog::Associate(associate), Message::Back) => associate.picked = None,
+            (Dialog::AccessLog(log), Message::Log(message)) => log.update(message),
             _ => {}
         }
     }
@@ -218,6 +226,10 @@ impl Dialog {
             Dialog::Switch(switch) => switch_view(switch),
             Dialog::Dependencies(dependencies) => dependencies_view(dependencies),
             Dialog::Dependents(dependents) => dependents_view(dependents),
+            Dialog::AccessLog(log) => access_log::view(log).map(|message| match message {
+                LogMessage::Close => Message::Close,
+                other => Message::Log(other),
+            }),
         }
     }
 }

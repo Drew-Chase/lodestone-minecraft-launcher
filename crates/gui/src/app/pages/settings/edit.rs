@@ -62,6 +62,8 @@ pub enum Edit {
     NetworkAccess(bool),
     /// Whether mods may use input devices and other hardware.
     HardwareAccess(bool),
+    /// Whether the Mods tab asks Modgrade about each mod.
+    ModgradeChecks(bool),
 }
 
 impl Edit {
@@ -96,6 +98,7 @@ impl Edit {
             Edit::FilesystemAccess(on) => values.privacy.filesystem_access = on,
             Edit::NetworkAccess(on) => values.privacy.network_access = on,
             Edit::HardwareAccess(on) => values.privacy.hardware_access = on,
+            Edit::ModgradeChecks(on) => values.privacy.modgrade_checks = on,
         }
     }
 }

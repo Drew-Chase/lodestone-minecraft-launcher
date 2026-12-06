@@ -1,7 +1,8 @@
 //! The mod menu: the rows a mod's ⋯ button and a right-click on its row show, and the action each row asks for. The
 //! root carries the actions out. A mod with no recorded source has no switch or dependencies, since those need a
 //! project to read; an update row shows only when the platform has a newer release. A library, a mod that another mod in
-//! the folder names, offers its dependents, which the folder's jars answer, so it needs no source either.
+//! the folder names, offers its dependents, which the folder's jars answer, so it needs no source either. Every mod offers
+//! its access log.
 
 use aurora_leaf::Icon;
 
@@ -20,6 +21,8 @@ pub enum Action {
     Dependencies,
     /// Lists the mods in the folder that name this mod as a dependency. Offered only to a library.
     Dependents,
+    /// Shows what the mod touched in the instance's monitored runs. Offered to every mod, since it changes nothing.
+    AccessLog,
     /// Searches the platforms for the project the mod is, and records it.
     Associate,
     /// Shows the jar in the file browser, with the jar selected.
@@ -57,9 +60,8 @@ pub fn menu(row: &Row, busy: bool, locked: bool) -> Menu {
     if row.library {
         actions.push(Some(Action::Dependents));
     }
-    if !actions.is_empty() {
-        actions.push(None);
-    }
+    actions.push(Some(Action::AccessLog));
+    actions.push(None);
     actions.push(Some(Action::Associate));
     actions.push(Some(Action::Reveal));
     if !locked {
@@ -83,6 +85,7 @@ fn item(action: Action, row: &Row) -> MenuItem {
         Action::Switch => (lang::t("instance.mods.menu.switch").to_owned(), Icon::lucide().repeat(), false),
         Action::Dependencies => (lang::t("instance.mods.menu.dependencies").to_owned(), Icon::lucide().layers(), false),
         Action::Dependents => (lang::t("instance.mods.menu.dependents").to_owned(), Icon::lucide().network(), false),
+        Action::AccessLog => (lang::t("instance.mods.menu.access_log").to_owned(), Icon::lucide().activity(), false),
         Action::Associate => (lang::t("instance.mods.menu.associate").to_owned(), Icon::lucide().link(), false),
         Action::Reveal => (lang::t("instance.mods.menu.reveal").to_owned(), Icon::lucide().folder(), false),
         Action::Delete => (lang::t("instance.mods.menu.delete").to_owned(), Icon::lucide().trash(), true),

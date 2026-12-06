@@ -1,5 +1,5 @@
-//! The Privacy tab: the telemetry and mod permissions the launcher records, which are saved but not enforced yet, and the
-//! actions on the data the launcher keeps on this machine.
+//! The Privacy tab: the telemetry and mod permissions the launcher records, which are saved but not enforced yet, the
+//! Modgrade checks of the Mods tab, which are, and the actions on the data the launcher keeps on this machine.
 
 use aurora_leaf::Icon;
 use iced::widget::{column, row, text};
@@ -28,6 +28,16 @@ pub fn view<'a>(settings: &SettingsValues) -> Element<'a, Message> {
             lang::t("settings.privacy.permissions_title"),
             lang::t("settings.privacy.permissions_subtitle"),
             column![not_enforced(), divided(permission_rows(&settings.privacy))].spacing(16).into(),
+        ),
+        card(
+            lang::t("settings.privacy.safety_title"),
+            lang::t("settings.privacy.safety_subtitle"),
+            divided(vec![switch_row(
+                lang::t("settings.privacy.modgrade"),
+                lang::t("settings.privacy.modgrade_hint"),
+                settings.privacy.modgrade_checks,
+                Edit::ModgradeChecks,
+            )]),
         ),
         card(
             lang::t("settings.privacy.data_title"),
