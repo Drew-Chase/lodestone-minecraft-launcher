@@ -99,8 +99,9 @@ public final class Hooks {
         try {
             if (url != null) {
                 String protocol = url.getProtocol();
-                // Class and resource loading reads jar: and file: addresses all the time; they are not network use.
-                if (!"jar".equals(protocol) && !"file".equals(protocol) && !"jrt".equals(protocol)) {
+                // Only network protocols count. Class and resource loading opens jar:, file: and jrt: addresses all the time, and
+                // mod loaders add their own (Forge's union:, for one), none of which leave the computer.
+                if (network(protocol)) {
                     Recorder.record(NETWORK, "request", address(url.toExternalForm()), false);
                 }
             }
@@ -221,6 +222,12 @@ public final class Hooks {
         } finally {
             Recorder.exit();
         }
+    }
+
+    /** True for the protocols that reach the network. */
+    static boolean network(String protocol) {
+        return "http".equals(protocol) || "https".equals(protocol) || "ftp".equals(protocol) || "ws".equals(protocol)
+                || "wss".equals(protocol);
     }
 
     private static void file(File file, String operation) {

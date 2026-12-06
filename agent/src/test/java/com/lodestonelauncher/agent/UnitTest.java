@@ -53,6 +53,15 @@ class UnitTest {
     }
 
     @Test
+    void onlyNetworkProtocolsCountAsRequests() {
+        assertTrue(Hooks.network("https"));
+        assertTrue(Hooks.network("http"));
+        assertFalse(Hooks.network("union"));
+        assertFalse(Hooks.network("jar"));
+        assertFalse(Hooks.network("file"));
+    }
+
+    @Test
     void readsOpenOptions() {
         assertTrue(Hooks.writes(Set.of(java.nio.file.StandardOpenOption.WRITE)));
         assertTrue(Hooks.writes(Set.of(java.nio.file.StandardOpenOption.CREATE_NEW)));
