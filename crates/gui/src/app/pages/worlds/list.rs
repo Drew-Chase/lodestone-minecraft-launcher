@@ -1,6 +1,6 @@
 //! The Worlds page's list: the cards or the table, windowed against the page's scroll the way the Library's list is.
-//! It also holds the backups table the Backups chip shows, and the notes shown while the saves are read, when there
-//! are none, and when a search finds none.
+//! It also holds the backups table the Backups chip shows, the downloads table the Downloads chip shows, and the notes
+//! shown while the saves are read, when there are none, and when a search finds none.
 
 use std::rc::Rc;
 
@@ -10,10 +10,13 @@ use iced::{Background, Color, Element, Fill, Length, Padding, Size, alignment, c
 
 use super::filters::{WorldFilter, WorldView};
 use super::format::format_ago;
-use super::{BackupEntry, Message, State, WorldEntry};
+use super::header;
+use super::{BackupEntry, DownloadEntry, Menu, Message, State, WorldEntry};
+use crate::app::components::button::Variant;
 use crate::app::components::hint::hint;
 use crate::app::components::icon_button::secondary_button_style;
 use crate::app::components::page::content_width;
+use crate::app::components::popover::Popover;
 use crate::app::components::world_card::{
     BUTTON_SIZE, CARD_HEIGHT, GRID_GAP, TABLE_ROW_HEIGHT, THUMB_SIZE, WorldLabels, WorldMessages, table_header, table_row, thumbnail, world_card,
 };
@@ -34,11 +37,13 @@ const MAX_COLUMNS: usize = 4;
 const LIST_TOP: f32 = 52.0;
 /// The height of a note that stands in for the list.
 const NOTE_HEIGHT: f32 = 160.0;
-/// The backups table's columns after the name: the size, when the backup was made, and the actions, which are the
-/// Restore button and the button that opens the backups folder.
-const BACKUP_COL_SIZE: f32 = 130.0;
-const BACKUP_COL_WHEN: f32 = 130.0;
+/// The backups and downloads tables' columns after the name: the size, and when the row was made or downloaded. The
+/// actions after them are a backup's Restore button and the button that opens the backups folder, and a download's Import
+/// menu with the buttons that open its folder and move it to the trash, which need more room.
+const TABLE_COL_SIZE: f32 = 130.0;
+const TABLE_COL_WHEN: f32 = 130.0;
 const BACKUP_COL_ACTIONS: f32 = 130.0;
+const DOWNLOAD_COL_ACTIONS: f32 = 200.0;
 
 /// The list for the page's state at `viewport`.
 pub fn view(state: &State, viewport: Size) -> Element<'_, Message> {
@@ -47,6 +52,9 @@ pub fn view(state: &State, viewport: Size) -> Element<'_, Message> {
     }
     if state.filter == WorldFilter::Backups {
         return backups(state, viewport);
+    }
+    if state.filter == WorldFilter::Downloads {
+        return downloads(state, viewport);
     }
     if state.visible.is_empty() {
         let text = if state.entries.is_empty() {
@@ -178,7 +186,7 @@ fn backup_row(index: usize, entry: &BackupEntry, state: &State) -> Element<'stat
             action: Some(Action::Reveal),
         }));
     let restore: Element<'static, Message> = TextButton::primary(lang::t("worlds.backups.restore"))
-        .padding(Padding::new(0.0).left(14.0).right(14.0).top(7.0).bottom(7.0))
+        .padding(Padding::new(0.0).left(14.0).right(14.0).top(8.0).bottom(8.0))
         .on_press(Message::World(WorldMessage::Restore {
             instance: entry.instance_id.clone(),
             archive: backup.path.clone(),
@@ -204,17 +212,18 @@ fn backup_row(index: usize, entry: &BackupEntry, state: &State) -> Element<'stat
                 .size(12)
                 .font(fonts::JetBrainsMono::REGULAR)
                 .color(color::text_muted())
-                .width(Length::Fixed(BACKUP_COL_SIZE)),
+                .width(Length::Fixed(TABLE_COL_SIZE)),
             Text::new(format_ago(backup.taken, state.now.unwrap_or(backup.taken)))
                 .size(12)
                 .color(color::text_muted())
-                .width(Length::Fixed(BACKUP_COL_WHEN)),
+                .width(Length::Fixed(TABLE_COL_WHEN)),
             container(
                 row![restore, hint(open, lang::t("worlds.backups.open_folder"))]
                     .spacing(6)
                     .align_y(alignment::Vertical::Center),
             )
-            .width(Length::Fixed(BACKUP_COL_ACTIONS)),
+            .width(Length::Fixed(BACKUP_COL_ACTIONS))
+            .align_x(alignment::Horizontal::Right),
         ]
         .spacing(12)
         .align_y(alignment::Vertical::Center)
@@ -222,6 +231,7 @@ fn backup_row(index: usize, entry: &BackupEntry, state: &State) -> Element<'stat
     )
     .width(Fill)
     .height(Length::Fixed(TABLE_ROW_HEIGHT))
+    .align_y(alignment::Vertical::Center)
     .padding(Padding::new(0.0).left(16.0).right(16.0))
     .style(move |_| container::Style {
         background: Some(Background::Color(if index % 2 == 1 { color!(0x101216) } else { Color::TRANSPARENT })),
@@ -232,6 +242,24 @@ fn backup_row(index: usize, entry: &BackupEntry, state: &State) -> Element<'stat
 
 /// The backups table's header row, set over the same padding as its rows.
 fn backups_header() -> Element<'static, Message> {
+    table_head(
+        lang::t("worlds.backups.table.size"),
+        lang::t("worlds.backups.table.when"),
+        BACKUP_COL_ACTIONS,
+    )
+}
+
+/// The downloads table's header row, set over the same padding as its rows.
+fn downloads_header() -> Element<'static, Message> {
+    table_head(
+        lang::t("worlds.downloads.table.size"),
+        lang::t("worlds.downloads.table.when"),
+        DOWNLOAD_COL_ACTIONS,
+    )
+}
+
+/// A table's header row: a blank over the thumbnail, the name, the size and when columns, and the actions column.
+fn table_head(size: &'static str, when: &'static str, actions: f32) -> Element<'static, Message> {
     let label = |text: &'static str, width: Length| {
         container(
             Text::new(text)
@@ -244,12 +272,136 @@ fn backups_header() -> Element<'static, Message> {
     row![
         Space::new().width(THUMB_SIZE),
         label(lang::t("worlds.table.name"), Fill),
-        label(lang::t("worlds.backups.table.size"), Length::Fixed(BACKUP_COL_SIZE)),
-        label(lang::t("worlds.backups.table.when"), Length::Fixed(BACKUP_COL_WHEN)),
-        label("", Length::Fixed(BACKUP_COL_ACTIONS)),
+        label(size, Length::Fixed(TABLE_COL_SIZE)),
+        label(when, Length::Fixed(TABLE_COL_WHEN)),
+        label("", Length::Fixed(actions)),
     ]
     .spacing(12)
     .padding(Padding::new(0.0).left(16.0).right(16.0).top(12.0).bottom(12.0))
+    .into()
+}
+
+/// The downloads table: a header, then the downloads in view, newest first. A download is a world zip the Discover page
+/// kept, so its row names the world and the platform it came from, its size and when it was downloaded, and offers the
+/// import into an instance, the folder it is in and the trash.
+fn downloads(state: &State, viewport: Size) -> Element<'_, Message> {
+    if state.visible_downloads.is_empty() {
+        let text = if state.downloads.is_empty() {
+            lang::t("worlds.downloads.empty")
+        } else {
+            lang::t("worlds.downloads.no_match")
+        };
+        return note(text);
+    }
+    let window = window(state.scroll_y, state.visible_downloads.len(), viewport, 1, TABLE_ROW_HEIGHT);
+    let mut rows: Vec<Element<'_, Message>> = Vec::with_capacity(window.end - window.first + 2);
+    if window.first > 0 {
+        rows.push(Space::new().width(Fill).height(window.first as f32 * TABLE_ROW_HEIGHT).into());
+    }
+    for index in window.first..window.end {
+        rows.push(download_row(index, &state.downloads[state.visible_downloads[index]], state));
+    }
+    let below = (window.total - window.end) as f32 * TABLE_ROW_HEIGHT;
+    if below > 0.0 {
+        rows.push(Space::new().width(Fill).height(below).into());
+    }
+    column![downloads_header(), column(rows).width(Fill)].width(Fill).into()
+}
+
+/// One download's row, striped by its place in the list. The zip holds no art the page reads, so the row shows the
+/// placeholder thumbnail. Its Import menu lists the instances the download goes into, which the page reads while it is
+/// open.
+fn download_row<'a>(index: usize, entry: &DownloadEntry, state: &'a State) -> Element<'a, Message> {
+    let path = entry.entry.path.clone();
+    let folder = path.parent().unwrap_or(path.as_path()).to_path_buf();
+    let menu = Menu::Download(path.clone());
+    let open = state.menu.as_ref() == Some(&menu);
+    let content: Element<'a, Message> = if open {
+        header::instance_panel(state, &menu)
+    } else {
+        Space::new().into()
+    };
+    // The button sends its own toggle: it captures the press, so the popover's toggle would never see it. A press outside
+    // the panel still closes it through `on_dismiss`.
+    let import: Element<'a, Message> = Popover::new(
+        TextButton::labeled_icon(Icon::lucide().upload(), lang::t("worlds.downloads.import"), Variant::Primary)
+            .padding(Padding::new(0.0).left(14.0).right(14.0).top(8.0).bottom(8.0))
+            .on_press(Message::ToggleMenu(menu.clone())),
+        content,
+    )
+    .open(open)
+    .on_dismiss(Message::DismissMenu)
+    .into();
+    let reveal = IconButton::new(Icon::lucide().folder())
+        .size(BUTTON_SIZE)
+        .radius(9.0)
+        .icon_size(13.0)
+        .style(secondary_button_style())
+        .on_press(Message::World(WorldMessage::DownloadReveal { path: folder }));
+    let trash = IconButton::new(Icon::lucide().trash())
+        .size(BUTTON_SIZE)
+        .radius(9.0)
+        .icon_size(13.0)
+        .style(secondary_button_style())
+        .on_press(Message::World(WorldMessage::DownloadDelete { path }));
+    let actions = container(
+        row![
+            import,
+            hint(reveal, lang::t("worlds.downloads.open_folder")),
+            hint(trash, lang::t("instance.worlds.shared.delete_hint")),
+        ]
+        .spacing(6)
+        .align_y(alignment::Vertical::Center),
+    )
+    .width(Length::Fixed(DOWNLOAD_COL_ACTIONS))
+    .align_x(alignment::Horizontal::Right);
+    let downloaded = entry
+        .downloaded
+        .map_or_else(|| "—".to_owned(), |when| format_ago(when, state.now.unwrap_or(when)));
+    // A loose zip came from no folder, so it has no platform line and its name stands alone, centred like the others.
+    let mut title = column![
+        Text::new(entry.name())
+            .size(14)
+            .font(fonts::Inter::SEMI_BOLD)
+            .color(color::text_headline()),
+    ]
+    .spacing(2)
+    .width(Fill);
+    if let Some(platform) = entry.platform() {
+        title = title.push(
+            Text::new(platform)
+                .size(10)
+                .font(fonts::JetBrainsMono::REGULAR)
+                .color(color::text_placeholder()),
+        );
+    }
+    container(
+        row![
+            thumbnail(None),
+            title,
+            Text::new(format_bytes(entry.size_bytes))
+                .size(12)
+                .font(fonts::JetBrainsMono::REGULAR)
+                .color(color::text_muted())
+                .width(Length::Fixed(TABLE_COL_SIZE)),
+            Text::new(downloaded)
+                .size(12)
+                .color(color::text_muted())
+                .width(Length::Fixed(TABLE_COL_WHEN)),
+            actions,
+        ]
+        .spacing(12)
+        .align_y(alignment::Vertical::Center)
+        .width(Fill),
+    )
+    .width(Fill)
+    .height(Length::Fixed(TABLE_ROW_HEIGHT))
+    .align_y(alignment::Vertical::Center)
+    .padding(Padding::new(0.0).left(16.0).right(16.0))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(if index % 2 == 1 { color!(0x101216) } else { Color::TRANSPARENT })),
+        ..container::Style::default()
+    })
     .into()
 }
 

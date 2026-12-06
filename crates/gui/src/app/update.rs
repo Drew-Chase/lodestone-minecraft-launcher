@@ -317,9 +317,6 @@ impl LodestoneLauncher {
             LodestoneAppMessage::Instance(InstanceMessage::Worlds(worlds::Message::Import)) => {
                 self.shown_world(|instance| WorldMessage::Import { instance })
             }
-            LodestoneAppMessage::Instance(InstanceMessage::Worlds(worlds::Message::NewWorld)) => {
-                self.shown_world(|instance| WorldMessage::NewWorld { instance })
-            }
             LodestoneAppMessage::Instance(InstanceMessage::Worlds(worlds::Message::OpenShared)) => {
                 self.shown_world(|instance| WorldMessage::SharedOpen { instance })
             }

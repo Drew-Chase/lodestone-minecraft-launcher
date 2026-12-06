@@ -108,7 +108,6 @@ fn the_root_carries_the_intents_so_the_grid_is_left_alone() {
     let mut state = State::default();
     state.set_worlds(vec![world("Aether Hub")]);
     state.update(Message::Import);
-    state.update(Message::NewWorld);
     state.update(Message::Menu {
         path: PathBuf::from("/saves/Aether Hub"),
         action: Some(Action::Play),

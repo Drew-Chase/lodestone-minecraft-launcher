@@ -138,6 +138,14 @@ pub enum Message {
     InstanceLists(Vec<InstanceServers>),
     /// A saved change was written, or the write failed. The list is read again.
     Written(Result<(), String>),
+    /// A server was added to an instance's `servers.dat`, or could not be. `favorite` says whether its Favorite mark was on.
+    InstanceWritten {
+        instance: String,
+        name: String,
+        address: String,
+        favorite: bool,
+        result: Result<(), crate::app::pages::instance::files::AddServerError>,
+    },
     /// The question about removing a saved server was answered.
     RemoveAnswered { id: i64, confirmed: bool },
 }

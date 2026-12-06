@@ -30,7 +30,7 @@ pub use backups::BackupFile;
 pub use mods::{ModFile, switched_name};
 pub use packs::{PackFile, name_of as pack_name};
 pub use screenshots::ScreenshotFile;
-pub use servers::ServerFile;
+pub use servers::{AddError as AddServerError, ServerFile, add as add_server};
 pub use snapshots::SnapshotFile;
 pub use worlds::{Difficulty, GameMode, WorldFile};
 

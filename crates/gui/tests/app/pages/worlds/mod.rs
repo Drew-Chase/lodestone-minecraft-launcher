@@ -7,6 +7,7 @@ use chrono::{Local, TimeZone};
 
 use super::*;
 use crate::app::pages::instance::files::{BackupFile, GameMode};
+use crate::app::shared_library::SharedEntry;
 use crate::app::world_pins::WorldPins;
 use filters::{WorldFilter, WorldSort};
 
@@ -46,7 +47,11 @@ fn scanned(worlds: Vec<WorldEntry>, backups: Vec<BackupEntry>) -> State {
     let generation = state.begin_scan(&[]);
     state.update(Message::Scanned {
         generation,
-        scan: Scan { worlds, backups },
+        scan: Scan {
+            worlds,
+            backups,
+            downloads: Vec::new(),
+        },
     });
     state
 }
@@ -82,7 +87,11 @@ fn the_chips_count_their_worlds_and_narrow_the_list() {
     let mut state = loaded(sample());
     state.set_pins(WorldPins::from_rows(vec![("skyfall".to_owned(), "Sky".to_owned())]));
 
-    assert_eq!(state.counts, [4, 1, 2, 1, 1, 0], "all, pinned, survival, creative, hardcore, backups");
+    assert_eq!(
+        state.counts,
+        [4, 1, 2, 1, 1, 0, 0],
+        "all, pinned, survival, creative, hardcore, backups, downloads"
+    );
 
     state.update(Message::Filter(WorldFilter::Survival));
     assert_eq!(visible_names(&state), ["Hub", "Mines"]);
@@ -136,6 +145,7 @@ fn a_scan_a_newer_scan_overtook_is_dropped() {
         scan: Scan {
             worlds: sample(),
             backups: Vec::new(),
+            downloads: Vec::new(),
         },
     });
     assert!(!state.loaded, "the first scan answers a page that has moved on");
@@ -146,6 +156,7 @@ fn a_scan_a_newer_scan_overtook_is_dropped() {
         scan: Scan {
             worlds: sample(),
             backups: Vec::new(),
+            downloads: Vec::new(),
         },
     });
     assert!(state.loaded);
@@ -177,9 +188,9 @@ fn a_world_is_found_by_its_instance_and_its_save() {
 fn a_menu_opens_closes_and_closes_on_a_pick() {
     let mut state = loaded(sample());
 
-    state.update(Message::ToggleMenu(Menu::New));
-    assert_eq!(state.menu, Some(Menu::New));
-    state.update(Message::ToggleMenu(Menu::New));
+    state.update(Message::ToggleMenu(Menu::Sort));
+    assert_eq!(state.menu, Some(Menu::Sort));
+    state.update(Message::ToggleMenu(Menu::Sort));
     assert_eq!(state.menu, None, "the trigger closes its own menu");
 
     state.update(Message::ToggleMenu(Menu::Sort));
@@ -228,7 +239,7 @@ fn visible_backup_folders(state: &State) -> Vec<&str> {
 fn the_backups_chip_counts_the_backups_and_lists_them_in_place_of_the_worlds() {
     let mut state = scanned(sample(), vec![backup("aether", "Hub", 20), backup("skyfall", "Sky", 25)]);
 
-    assert_eq!(state.counts, [4, 0, 2, 1, 1, 2], "the Backups chip counts the backups, not the worlds");
+    assert_eq!(state.counts, [4, 0, 2, 1, 1, 2, 0], "the Backups chip counts the backups, not the worlds");
 
     state.update(Message::Filter(WorldFilter::Backups));
     assert!(state.visible.is_empty(), "no world passes the Backups chip");
@@ -255,4 +266,89 @@ fn choosing_a_chip_closes_an_open_menu() {
     state.update(Message::Filter(WorldFilter::Backups));
 
     assert_eq!(state.menu, None, "the sort menu does not stay open behind the Backups chip");
+}
+
+/// A download of the Discover page named `name`, written on October `day`, in the shared worlds folder.
+fn shared_download(name: &str, day: u32) -> DownloadEntry {
+    DownloadEntry {
+        entry: SharedEntry {
+            name: format!("{name}.zip"),
+            path: PathBuf::from(format!("/shared/worlds/curseforge-1-2/{name}.zip")),
+            is_dir: false,
+            download: Some("curseforge-1-2".to_owned()),
+        },
+        size_bytes: 4096,
+        downloaded: Some(at(2026, 10, day, 12, 0)),
+    }
+}
+
+/// A page whose scan has landed with `worlds` and the downloads `downloads`.
+fn with_downloads(worlds: Vec<WorldEntry>, downloads: Vec<DownloadEntry>) -> State {
+    let mut state = State::default();
+    let generation = state.begin_scan(&[]);
+    state.update(Message::Scanned {
+        generation,
+        scan: Scan {
+            worlds,
+            backups: Vec::new(),
+            downloads,
+        },
+    });
+    state
+}
+
+#[test]
+fn the_downloads_chip_counts_the_downloads_and_passes_no_save() {
+    let mut state = with_downloads(sample(), vec![shared_download("Hub", 3), shared_download("Sky Fort", 9)]);
+
+    assert_eq!(
+        state.counts,
+        [4, 0, 2, 1, 1, 0, 2],
+        "the Downloads chip counts the downloads, not the worlds"
+    );
+
+    state.update(Message::Filter(WorldFilter::Downloads));
+    assert!(state.visible.is_empty(), "no save passes the Downloads chip");
+    assert_eq!(state.visible_downloads, [0, 1]);
+}
+
+#[test]
+fn the_search_narrows_the_downloads_by_name() {
+    let mut state = with_downloads(Vec::new(), vec![shared_download("Hub", 3), shared_download("Sky Fort", 9)]);
+    state.update(Message::Filter(WorldFilter::Downloads));
+
+    state.update(Message::Search("fort".to_owned()));
+    assert_eq!(state.visible_downloads, [1]);
+
+    state.update(Message::Search(String::new()));
+    assert_eq!(state.visible_downloads, [0, 1]);
+}
+
+#[test]
+fn a_download_is_found_by_its_zip() {
+    let state = with_downloads(Vec::new(), vec![shared_download("Hub", 3)]);
+
+    assert!(state.download(Path::new("/shared/worlds/curseforge-1-2/Hub.zip")).is_some());
+    assert!(state.download(Path::new("/shared/worlds/curseforge-1-2/Sky.zip")).is_none());
+}
+
+#[test]
+fn a_download_menu_belongs_to_its_own_row() {
+    let mut state = loaded(sample());
+    let hub = Menu::Download(PathBuf::from("/shared/worlds/curseforge-1-2/Hub.zip"));
+    let fort = Menu::Download(PathBuf::from("/shared/worlds/curseforge-1-2/Sky Fort.zip"));
+
+    state.update(Message::ToggleMenu(hub.clone()));
+    assert_eq!(state.menu, Some(hub.clone()));
+    state.update(Message::ToggleMenu(fort.clone()));
+    assert_eq!(state.menu, Some(fort.clone()), "another row's trigger moves the menu");
+    state.update(Message::ToggleMenu(fort.clone()));
+    assert_eq!(state.menu, None, "the trigger closes its own menu");
+
+    state.update(Message::ToggleMenu(hub.clone()));
+    state.update(Message::Pick {
+        menu: hub,
+        instance: "aether".to_owned(),
+    });
+    assert_eq!(state.menu, None, "a pick closes the menu");
 }

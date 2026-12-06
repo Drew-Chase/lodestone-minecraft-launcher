@@ -162,3 +162,105 @@ fn the_search_matches_a_name_or_an_address_read_in_lower_case() {
     assert!(server.matches("play.astra"));
     assert!(!server.matches("hub"));
 }
+
+#[test]
+fn add_creates_the_list_when_the_instance_has_none() {
+    let root = scratch("add-new");
+
+    add(&root, "Hub", "mc.example.net").expect("the server is added");
+
+    let servers = scan(&root);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "Hub");
+    assert_eq!(servers[0].address, "mc.example.net");
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_keeps_the_servers_already_listed_and_the_tags_they_carry() {
+    let root = scratch("add-keeps");
+    write_list(&root, &list_bytes(vec![entry(Some("Hub"), "mc.example.net", Some(icon_text()))]));
+
+    add(&root, "Creative", "192.168.1.42:25565").expect("the server is added");
+
+    let servers = scan(&root);
+    let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+    assert_eq!(names, ["Hub", "Creative"]);
+    assert!(servers[0].icon.is_some(), "the icon the game kept survives the write");
+    let bytes = fs::read(root.join("servers.dat")).expect("the list reads");
+    let file: HashMap<String, Value> = fastnbt::from_bytes(&bytes).expect("the list decodes");
+    let Value::List(list) = &file["servers"] else {
+        panic!("the servers tag is a list");
+    };
+    let Value::Compound(first) = &list[0] else {
+        panic!("an entry is a compound");
+    };
+    assert_eq!(
+        first.get("acceptTextures"),
+        Some(&Value::Byte(1)),
+        "a tag the launcher does not read is kept"
+    );
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_refuses_an_address_the_list_already_holds_and_leaves_the_list_alone() {
+    let root = scratch("add-duplicate");
+    write_list(&root, &list_bytes(vec![entry(Some("Hub"), "mc.example.net", None)]));
+    let before = fs::read(root.join("servers.dat")).expect("the list reads");
+
+    assert_eq!(add(&root, "Again", "MC.example.net:25565"), Err(AddError::AlreadyListed));
+
+    assert_eq!(fs::read(root.join("servers.dat")).expect("the list reads"), before);
+    assert!(!root.join("servers.dat_old").exists(), "nothing was written, so nothing was kept aside");
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_leaves_a_list_that_does_not_decode_as_it_is() {
+    let root = scratch("add-unreadable");
+    write_list(&root, b"not nbt at all");
+
+    assert_eq!(add(&root, "Hub", "mc.example.net"), Err(AddError::Unreadable));
+
+    assert_eq!(fs::read(root.join("servers.dat")).expect("the list reads"), b"not nbt at all");
+    assert!(!root.join("servers.dat_old").exists());
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_keeps_the_list_it_replaces_as_servers_dat_old() {
+    let root = scratch("add-backup");
+    write_list(&root, &list_bytes(vec![entry(Some("Hub"), "mc.example.net", None)]));
+    let before = fs::read(root.join("servers.dat")).expect("the list reads");
+
+    add(&root, "Creative", "192.168.1.42").expect("the server is added");
+
+    assert_eq!(fs::read(root.join("servers.dat_old")).expect("the copy reads"), before);
+    assert_eq!(scan(&root).len(), 2);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_writes_a_gzipped_list_back_plain_as_the_game_does() {
+    let root = scratch("add-gzipped");
+    write_list(&root, &gzipped(&list_bytes(vec![entry(Some("Hub"), "mc.example.net", None)])));
+
+    add(&root, "Creative", "192.168.1.42").expect("the server is added");
+
+    let bytes = fs::read(root.join("servers.dat")).expect("the list reads");
+    assert!(!bytes.starts_with(&[0x1f, 0x8b]), "the game reads a plain list, so the write is plain");
+    assert_eq!(scan(&root).len(), 2);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn add_to_an_instance_folder_that_is_missing_creates_nothing() {
+    let parent = scratch("add-missing");
+    let root = parent.join("gone");
+
+    assert!(matches!(add(&root, "Hub", "mc.example.net"), Err(AddError::Io(_))));
+
+    assert!(!root.exists());
+    fs::remove_dir_all(&parent).ok();
+}

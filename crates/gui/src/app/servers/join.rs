@@ -153,8 +153,9 @@ impl LodestoneLauncher {
             }
             Message::AddServer => {
                 let address = dialog.address.clone();
+                let preferred = dialog.instance.and_then(|index| dialog.instances.get(index)).map(|(id, _)| id.clone());
                 self.join_dialog = None;
-                self.open_servers_dialog(None, address)
+                self.open_servers_dialog(None, address, preferred)
             }
             Message::Connect => self.connect_join_dialog(),
             Message::Close => {

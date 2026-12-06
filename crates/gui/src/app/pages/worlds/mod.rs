@@ -1,8 +1,9 @@
 //! The Worlds page: every saved world across every instance, as a grid of cards or a table, with a search, filter
-//! chips and a sort. The Backups chip lists every instance's backups as rows in place of the worlds. Each time the
-//! page opens, the saves and backups are read from every instance's `saves/` and `backups/` folders on the blocking
-//! pool. The actions a world offers are the root's (`app/world_actions.rs`), and each names the instance its world
-//! belongs to.
+//! chips and a sort. The Backups chip lists every instance's backups as rows in place of the worlds, and the Downloads
+//! chip lists the worlds the Discover page downloaded, each to import into an instance. Each time the page opens, the
+//! saves, backups and downloads are read on the blocking pool, from every instance's `saves/` and `backups/` folders and
+//! the shared worlds folder. The actions a world offers are the root's (`app/world_actions.rs`), and each names the
+//! instance its world belongs to.
 
 mod filters;
 pub(crate) mod format;
@@ -17,7 +18,7 @@ use chrono::{DateTime, Local};
 use iced::widget::{Column, container};
 use iced::{Element, Fill, Padding, Size};
 
-pub use scan::{BackupEntry, Scan, Source, WorldEntry};
+pub use scan::{BackupEntry, DownloadEntry, Scan, Source, WorldEntry};
 
 use crate::app::components::scrollbar;
 use crate::app::lang;
@@ -27,12 +28,13 @@ use crate::app::world_actions::WorldMessage;
 use crate::app::world_pins::WorldPins;
 use filters::{WorldFilter, WorldSort, WorldView};
 
-/// A menu the page opens beside its trigger: the sort orders, or the instances a new world or an import goes into.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A menu the page opens beside its trigger: the sort orders, the instances an import goes into, or the instances a
+/// download is imported into, which names the download's zip.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
     Sort,
-    New,
     Import,
+    Download(PathBuf),
 }
 
 /// Messages the Worlds page emits and handles.
@@ -92,13 +94,15 @@ pub struct State {
     entries: Vec<WorldEntry>,
     /// Every backup of every instance, newest first, as the last scan read them.
     backups: Vec<BackupEntry>,
+    /// Every download the Discover page kept in the shared worlds folder, newest first, as the last scan read them.
+    downloads: Vec<DownloadEntry>,
     /// Whether a scan has landed. Until then the page says the saves are being read.
     loaded: bool,
     /// Bumped by every scan. A result from an older scan is dropped.
     generation: u64,
     /// When the last scan began: the reference for the "last played" times.
     now: Option<DateTime<Local>>,
-    /// The instances the last scan read, by id and name, for the New world and Import menus.
+    /// The instances the last scan read, by id and name, for the Import and download menus.
     instances: Vec<(String, String)>,
     /// The pinned saves, as the root holds them.
     pins: WorldPins,
@@ -115,7 +119,10 @@ pub struct State {
     visible: Vec<usize>,
     /// Indices into `backups` that pass the search. `refilter` keeps it current.
     visible_backups: Vec<usize>,
-    /// How many each filter chip lists, in `WorldFilter::ALL` order: worlds, or backups for the Backups chip.
+    /// Indices into `downloads` that pass the search. `refilter` keeps it current.
+    visible_downloads: Vec<usize>,
+    /// How many each filter chip lists, in `WorldFilter::ALL` order: worlds, or backups for the Backups chip, or downloads
+    /// for the Downloads chip.
     counts: [usize; WorldFilter::ALL.len()],
     totals: Totals,
 }
@@ -153,6 +160,11 @@ impl State {
             .map(|entry| &entry.world)
     }
 
+    /// The download at `path` in the shared worlds folder, when the page lists it.
+    pub fn download(&self, path: &Path) -> Option<&DownloadEntry> {
+        self.downloads.iter().find(|entry| entry.entry.path.as_path() == path)
+    }
+
     /// Drops the save at `path` of the instance `instance`, as it went to the trash.
     pub fn remove(&mut self, instance: &str, path: &Path) {
         self.entries
@@ -186,12 +198,13 @@ impl State {
                     self.hovered = None;
                 }
             }
-            Message::ToggleMenu(menu) => self.menu = if self.menu == Some(menu) { None } else { Some(menu) },
+            Message::ToggleMenu(menu) => self.menu = if self.menu.as_ref() == Some(&menu) { None } else { Some(menu) },
             Message::DismissMenu | Message::Pick { .. } => self.menu = None,
             Message::Scanned { generation, scan } => {
                 if generation == self.generation {
                     self.entries = scan.worlds;
                     self.backups = scan.backups;
+                    self.downloads = scan.downloads;
                     self.loaded = true;
                     self.refilter();
                 }
@@ -214,6 +227,7 @@ impl State {
         for (count, filter) in counts.iter_mut().zip(WorldFilter::ALL) {
             *count = match filter {
                 WorldFilter::Backups => self.backups.len(),
+                WorldFilter::Downloads => self.downloads.len(),
                 _ => (0..entries.len()).filter(|&index| filter.matches(&entries[index], pinned[index])).count(),
             };
         }
@@ -228,11 +242,13 @@ impl State {
             visible.sort_by(|&a, &b| sort.compare(&entries[a], &entries[b]));
         }
         let visible_backups = (0..self.backups.len()).filter(|&index| self.backups[index].matches(&query)).collect();
+        let visible_downloads = (0..self.downloads.len()).filter(|&index| self.downloads[index].matches(&query)).collect();
 
         self.counts = counts;
         self.totals = Totals::of(entries);
         self.visible = visible;
         self.visible_backups = visible_backups;
+        self.visible_downloads = visible_downloads;
     }
 
     /// The header's line: how many worlds, across how many instances, and their size. Until a scan lands it says the

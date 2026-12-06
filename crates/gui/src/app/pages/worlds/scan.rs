@@ -1,9 +1,14 @@
-//! The saves and backups of every instance, read for the Worlds page on the blocking pool.
+//! The saves, backups and downloads the Worlds page lists, read on the blocking pool.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Local};
+
+use crate::app::pages::discover::Source as Platform;
 use crate::app::pages::instance::files::{self, BackupFile, WorldFile};
 use crate::app::perf;
+use crate::app::shared_library::{self, SharedEntry};
+use crate::app::world_shared::is_world_archive;
 
 /// An instance whose saves the page lists.
 #[derive(Debug, Clone)]
@@ -85,19 +90,72 @@ pub fn scan_backups(sources: &[Source]) -> Vec<BackupEntry> {
     backups
 }
 
-/// What the Worlds page lists: the saves and the backups of every source, read in one pass.
+/// One world the Discover page downloaded into the shared worlds folder. It belongs to no instance, so any instance can
+/// import it.
+#[derive(Debug, Clone)]
+pub struct DownloadEntry {
+    /// The zip, and the download's folder when the zip is in one.
+    pub entry: SharedEntry,
+    /// The zip's size in bytes.
+    pub size_bytes: u64,
+    /// When the zip was last written, which is when its download finished.
+    pub downloaded: Option<DateTime<Local>>,
+}
+
+impl DownloadEntry {
+    /// The world's name: the zip's file name without its extension, as the instance's shared dialog names it.
+    pub fn name(&self) -> String {
+        shared_library::world_name(&self.entry)
+    }
+
+    /// Whether the world's name contains `query`, which is lower case. An empty query matches every download.
+    pub fn matches(&self, query: &str) -> bool {
+        query.is_empty() || self.name().to_lowercase().contains(query)
+    }
+
+    /// The name of the platform the download came from, read from the `<platform>-…` prefix of its folder. A loose zip
+    /// came from no folder, so it has none.
+    pub fn platform(&self) -> Option<&'static str> {
+        let prefix = self.entry.download.as_deref()?.split('-').next()?;
+        Platform::from_key(prefix).map(Platform::name)
+    }
+}
+
+/// Each zip in a download's folder under `shared_worlds`, and each loose zip there, newest first, with its size and when
+/// it was last written. A folder that cannot be read lists none.
+pub fn scan_downloads(shared_worlds: &Path) -> Vec<DownloadEntry> {
+    let _scope = perf::scope("io.scan_downloads");
+    let mut downloads: Vec<DownloadEntry> = shared_library::entries(shared_worlds)
+        .into_iter()
+        .filter(is_world_archive)
+        .map(|entry| {
+            let meta = std::fs::metadata(&entry.path).ok();
+            DownloadEntry {
+                size_bytes: meta.as_ref().map_or(0, std::fs::Metadata::len),
+                downloaded: meta.and_then(|meta| meta.modified().ok()).map(DateTime::<Local>::from),
+                entry,
+            }
+        })
+        .collect();
+    downloads.sort_by_key(|download| std::cmp::Reverse(download.downloaded));
+    downloads
+}
+
+/// What the Worlds page lists: the saves, the backups and the downloads, read in one pass.
 #[derive(Debug, Clone, Default)]
 pub struct Scan {
     pub worlds: Vec<WorldEntry>,
     pub backups: Vec<BackupEntry>,
+    pub downloads: Vec<DownloadEntry>,
 }
 
 impl Scan {
-    /// Reads the saves and the backups of every source.
-    pub fn read(sources: &[Source]) -> Self {
+    /// Reads the saves and the backups of every source, and the downloads in `shared_worlds`.
+    pub fn read(sources: &[Source], shared_worlds: &Path) -> Self {
         Self {
             worlds: scan_all(sources),
             backups: scan_backups(sources),
+            downloads: scan_downloads(shared_worlds),
         }
     }
 }

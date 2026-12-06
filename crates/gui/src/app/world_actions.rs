@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Local;
 use iced::Task;
+use lodestone_platforms::ContentType;
 use tracing::{info, warn};
 
 use super::instances::reveal_folder;
@@ -21,7 +22,7 @@ use crate::app::pages::instance::files;
 use crate::app::pages::instance::files::WorldFile;
 use crate::app::pages::instance::world_menu::Action;
 use crate::app::pages::worlds::{Menu, Message as WorldsMessage, Scan};
-use crate::app::shared_library::SharedEntry;
+use crate::app::shared_library::{self, SharedEntry};
 
 /// A world request from a Worlds page, or the answer to one. The instance is named by its id.
 #[derive(Debug, Clone)]
@@ -32,10 +33,19 @@ pub enum WorldMessage {
         path: PathBuf,
         action: Option<Action>,
     },
-    /// The instance's New world was pressed: starts the instance, so the game creates a world on its first load.
-    NewWorld { instance: String },
     /// The instance's Import was pressed: asks for a zipped world to extract into its `saves/`.
     Import { instance: String },
+    /// A downloaded world was picked for `instance` in its row's menu on the Worlds page: it is imported into the `saves/`
+    /// of that instance. `path` is the download's zip.
+    DownloadImport { instance: String, path: PathBuf },
+    /// The Reveal button of a download row was pressed: the folder the download is in opens.
+    DownloadReveal { path: PathBuf },
+    /// The Trash button of a download row was pressed: the root asks before anything is trashed.
+    DownloadDelete { path: PathBuf },
+    /// The user answered the delete alert for a download. The root trashes it on a yes.
+    DownloadDeleteAnswered { entry: SharedEntry, confirmed: bool },
+    /// The download went to the trash, or could not.
+    DownloadDeleted { entry: SharedEntry, result: Result<(), String> },
     /// The user answered the delete alert for the save at `path`. The root trashes it on a yes.
     DeleteAnswered { instance: String, path: PathBuf, confirmed: bool },
     /// The save at `path` went to the trash, or could not.
@@ -83,8 +93,12 @@ impl LodestoneLauncher {
     pub(super) fn world_message(&mut self, message: WorldMessage) -> Task<LodestoneAppMessage> {
         match message {
             WorldMessage::Menu { instance, path, action } => self.world_action(&instance, path, action),
-            WorldMessage::NewWorld { instance } => self.launch_new_game(&instance),
             WorldMessage::Import { instance } => self.import_world(instance),
+            WorldMessage::DownloadImport { instance, path } => self.import_download(instance, &path),
+            WorldMessage::DownloadReveal { path } => self.reveal_download(&path),
+            WorldMessage::DownloadDelete { path } => self.ask_download_delete(&path),
+            WorldMessage::DownloadDeleteAnswered { entry, confirmed } => self.answer_download_delete(entry, confirmed),
+            WorldMessage::DownloadDeleted { entry, result } => self.download_deleted(entry, result),
             WorldMessage::DeleteAnswered { instance, path, confirmed } => self.answer_world_delete(instance, path, confirmed),
             WorldMessage::Deleted { instance, path, result } => self.world_deleted(instance, path, result),
             WorldMessage::BackedUp { instance, result } => self.world_backed_up(instance, result),
@@ -394,14 +408,20 @@ impl LodestoneLauncher {
         Task::batch(tasks)
     }
 
-    /// Opens the Worlds page's list of every instance's saves and backups, read on the blocking pool. The page takes
-    /// the pins it lists with, and a scan that a newer one has overtaken is dropped when it lands.
+    /// Opens the Worlds page's list of every instance's saves and backups, and the downloads in the shared worlds folder,
+    /// read on the blocking pool. The page takes the pins it lists with, and a scan that a newer one has overtaken is
+    /// dropped when it lands.
     pub(super) fn open_worlds(&mut self) -> Task<LodestoneAppMessage> {
         let sources = self.instance_sources();
+        let shared_worlds = shared_library::folder(&self.paths, ContentType::World);
         self.worlds.set_pins(self.world_pins.clone());
         let generation = self.worlds.begin_scan(&sources);
         Task::perform(
-            async move { tokio::task::spawn_blocking(move || Scan::read(&sources)).await.unwrap_or_default() },
+            async move {
+                tokio::task::spawn_blocking(move || Scan::read(&sources, &shared_worlds))
+                    .await
+                    .unwrap_or_default()
+            },
             move |scan| LodestoneAppMessage::Worlds(WorldsMessage::Scanned { generation, scan }),
         )
     }
@@ -426,11 +446,12 @@ impl LodestoneLauncher {
         Task::none()
     }
 
-    /// Starts the action of the page's menu on `instance`: a new world, or an import into its `saves/`.
+    /// Starts the action of the page's menu on `instance`: an import of a zipped world into its `saves/`, or an import of
+    /// the download a row's menu names.
     pub(super) fn picked_instance(&mut self, menu: Menu, instance: String) -> Task<LodestoneAppMessage> {
         match menu {
-            Menu::New => self.world_message(WorldMessage::NewWorld { instance }),
             Menu::Import => self.world_message(WorldMessage::Import { instance }),
+            Menu::Download(path) => self.world_message(WorldMessage::DownloadImport { instance, path }),
             Menu::Sort => Task::none(),
         }
     }

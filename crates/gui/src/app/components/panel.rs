@@ -10,7 +10,7 @@
 
 use crate::app::theme::color;
 use iced::widget::{Space, column, container};
-use iced::{Background, Border, Color, Element, Fill, Gradient, Padding, gradient};
+use iced::{Background, Border, Color, Element, Fill, Gradient, Length, Padding, Shadow, Vector, gradient};
 use iced_color_extension::rgb;
 
 /// The default panel padding, per the reference.
@@ -26,6 +26,30 @@ pub fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 /// A panel with the given padding and the hairline border.
 pub fn panel_with_padding<'a, M: 'a>(content: impl Into<Element<'a, M>>, padding: impl Into<Padding>) -> Element<'a, M> {
     bordered_panel(content, padding, color::surface_line())
+}
+
+/// A floating menu's panel, `width` wide, on the surface the shared menus use: opaque, so the rows beneath it do not show
+/// through, with the same hairline and shadow. A panel fills the width its parent offers, and a floating menu's parent is the
+/// whole window, so the width is set here.
+pub fn fixed_width_panel<'a, M: 'a>(content: impl Into<Element<'a, M>>, padding: impl Into<Padding>, width: f32) -> Element<'a, M> {
+    container(content)
+        .width(Length::Fixed(width))
+        .padding(padding)
+        .style(|_| container::Style {
+            background: Some(Background::Color(color::surface_bg3())),
+            border: Border {
+                radius: 12.0.into(),
+                width: 1.0,
+                color: color::surface_line_strong(),
+            },
+            shadow: Shadow {
+                color: rgb!(0, 0, 0, 80%),
+                offset: Vector::new(0.0, 30.0),
+                blur_radius: crate::app::theme::blur(80.0),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A panel whose border is `border` — the danger zone draws a red one.

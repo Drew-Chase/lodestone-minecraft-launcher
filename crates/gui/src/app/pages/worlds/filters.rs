@@ -9,7 +9,7 @@ use iced_color_extension::rgb;
 
 use super::{Menu, Message, State, WorldEntry};
 use crate::app::components::TextButton;
-use crate::app::components::panel::panel_with_padding;
+use crate::app::components::panel::fixed_width_panel;
 use crate::app::components::popover::Popover;
 use crate::app::lang;
 use crate::app::pages::instance::files::GameMode;
@@ -28,17 +28,20 @@ pub enum WorldFilter {
     Hardcore,
     /// The backups of the saves, listed as rows in place of the worlds.
     Backups,
+    /// The worlds the Discover page downloaded, listed as rows in place of the worlds.
+    Downloads,
 }
 
 impl WorldFilter {
     /// Every chip, in the order the row shows them.
-    pub const ALL: [WorldFilter; 6] = [
+    pub const ALL: [WorldFilter; 7] = [
         WorldFilter::All,
         WorldFilter::Pinned,
         WorldFilter::Survival,
         WorldFilter::Creative,
         WorldFilter::Hardcore,
         WorldFilter::Backups,
+        WorldFilter::Downloads,
     ];
 
     fn label(self) -> &'static str {
@@ -49,11 +52,18 @@ impl WorldFilter {
             WorldFilter::Creative => lang::t("worlds.filter.creative"),
             WorldFilter::Hardcore => lang::t("worlds.filter.hardcore"),
             WorldFilter::Backups => lang::t("worlds.filter.backups"),
+            WorldFilter::Downloads => lang::t("worlds.filter.downloads"),
         }
     }
 
-    /// Whether `entry` passes this chip. `pinned` says whether the entry's world is pinned. The Backups chip lists no
-    /// world, so no world passes it.
+    /// Whether this chip lists rows in place of the worlds: the Backups and Downloads chips. Their rows have no order to
+    /// sort by and no grid, so the toolbar leaves the sort and the view switch out.
+    pub fn lists_rows(self) -> bool {
+        matches!(self, WorldFilter::Backups | WorldFilter::Downloads)
+    }
+
+    /// Whether `entry` passes this chip. `pinned` says whether the entry's world is pinned. The Backups and Downloads chips
+    /// list no world, so no world passes them.
     pub fn matches(self, entry: &WorldEntry, pinned: bool) -> bool {
         let mode = entry.world.game_mode;
         match self {
@@ -62,7 +72,7 @@ impl WorldFilter {
             WorldFilter::Survival => mode == Some(GameMode::Survival),
             WorldFilter::Creative => mode == Some(GameMode::Creative),
             WorldFilter::Hardcore => mode == Some(GameMode::Hardcore),
-            WorldFilter::Backups => false,
+            WorldFilter::Backups | WorldFilter::Downloads => false,
         }
     }
 }
@@ -116,14 +126,15 @@ pub enum WorldView {
 }
 
 /// The toolbar: the filter chips on the left, and on the right the sort menu and the switch between the grid and
-/// the table. The Backups chip lists rows that have no order to sort by and no grid, so it leaves the right empty.
+/// the table. The Backups and Downloads chips list rows that have no order to sort by and no grid, so they leave the right
+/// empty.
 pub fn view(state: &State) -> Element<'_, Message> {
     let chips: Vec<Element<'_, Message>> = WorldFilter::ALL
         .iter()
         .enumerate()
         .map(|(index, &filter)| chip(filter, state.counts[index], state.filter == filter))
         .collect();
-    let trailing: Element<'_, Message> = if state.filter == WorldFilter::Backups {
+    let trailing: Element<'_, Message> = if state.filter.lists_rows() {
         Space::new().into()
     } else {
         row![sort_menu(state), view_switch(state)]
@@ -175,6 +186,9 @@ fn chip(filter: WorldFilter, count: usize, active: bool) -> Element<'static, Mes
     .into()
 }
 
+/// The width of the sort menu's panel: its rows, 180 px wide, and the panel's padding either side.
+const SORT_MENU_WIDTH: f32 = 192.0;
+
 /// The sort trigger, which opens the list of orders beside it. The trigger is plain, so the popover receives its press.
 fn sort_menu(state: &State) -> Element<'_, Message> {
     let open = state.menu == Some(Menu::Sort);
@@ -192,7 +206,7 @@ fn sort_menu(state: &State) -> Element<'_, Message> {
             .iter()
             .map(|&sort| TextButton::ghost(sort.label()).on_press(Message::Sort(sort)).into())
             .collect();
-        panel_with_padding(column(options).spacing(2.0).width(180.0), Padding::new(6.0))
+        fixed_width_panel(column(options).spacing(2.0).width(180.0), Padding::new(6.0), SORT_MENU_WIDTH)
     } else {
         Space::new().into()
     };

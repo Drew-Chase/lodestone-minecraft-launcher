@@ -1,4 +1,4 @@
-//! The Worlds page's header: its title and summary, the search, and the New world and Import world menus.
+//! The Worlds page's header: its title and summary, the search, and the Import world menu.
 
 use aurora_leaf::Icon;
 use iced::widget::{Row, Space, Text, column, container, row, stack, text_input};
@@ -8,7 +8,7 @@ use iced_color_extension::rgb;
 use super::{Menu, Message, State};
 use crate::app::components::TextButton;
 use crate::app::components::input;
-use crate::app::components::panel::panel_with_padding;
+use crate::app::components::panel::fixed_width_panel;
 use crate::app::components::popover::Popover;
 use crate::app::lang;
 use crate::app::theme::{color, fonts, utility};
@@ -16,7 +16,7 @@ use crate::app::theme::{color, fonts, utility};
 /// The search field's width, per the reference.
 const SEARCH_WIDTH: f32 = 320.0;
 
-/// The header: the title and the summary on the left, and on the right the search and the two menus.
+/// The header: the title and the summary on the left, and on the right the search and the Import menu.
 pub fn view(state: &State) -> Element<'_, Message> {
     let title = column![
         Text::new(lang::t("worlds.title"))
@@ -26,11 +26,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
         Text::new(state.summary()).size(12).font(fonts::Inter::REGULAR).color(color::text_muted()),
     ]
     .spacing(2);
-    // The search and the menus wrap beside the title, and keep the right edge, so a narrow window moves them to a second line.
+    // The search and the menu wrap beside the title, and keep the right edge, so a narrow window moves them to a second line.
     let actions: Vec<Element<'_, Message>> = vec![
         search_box(&state.query),
         menu_button(state, Menu::Import, lang::t("worlds.import"), Icon::lucide().upload(), false),
-        menu_button(state, Menu::New, lang::t("worlds.new"), Icon::lucide().plus(), true),
     ];
     let actions = container(
         Row::with_children(actions)
@@ -70,34 +69,41 @@ fn search_box(query: &str) -> Element<'_, Message> {
 
 /// A header button that opens a menu of the instances beside it. The menu's rows are built only while it is open.
 fn menu_button<'a>(state: &'a State, menu: Menu, label: &'static str, glyph: &'static str, primary: bool) -> Element<'a, Message> {
-    let open = state.menu == Some(menu);
-    let content: Element<'_, Message> = if !open {
-        Space::new().into()
-    } else if state.instances.is_empty() {
-        panel_with_padding(
-            Text::new(lang::t("worlds.picker.none"))
-                .size(12)
-                .font(fonts::Inter::REGULAR)
-                .color(color::text_muted()),
-            Padding::new(12.0),
-        )
-    } else {
-        let rows: Vec<Element<'_, Message>> = state
-            .instances
-            .iter()
-            .map(|(id, name)| {
-                TextButton::ghost(name.as_str())
-                    .on_press(Message::Pick { menu, instance: id.clone() })
-                    .into()
-            })
-            .collect();
-        panel_with_padding(column(rows).spacing(2.0).width(220.0), Padding::new(6.0))
-    };
+    let open = state.menu.as_ref() == Some(&menu);
+    let content: Element<'_, Message> = if open { instance_panel(state, &menu) } else { Space::new().into() };
     Popover::new(face(label, glyph, primary), content)
         .open(open)
-        .on_toggle(Message::ToggleMenu(menu))
+        .on_toggle(Message::ToggleMenu(menu.clone()))
         .on_dismiss(Message::DismissMenu)
         .into()
+}
+
+/// The width of an instance menu's panel, which holds rows 220 px wide and the panel's padding either side.
+const MENU_WIDTH: f32 = 232.0;
+
+/// The instances a menu's pick goes to, one row each, or a line that says to create an instance first when there are none.
+/// Callers build it only while the menu is open. Each row picks its instance for `menu`.
+pub(super) fn instance_panel<'a>(state: &'a State, menu: &Menu) -> Element<'a, Message> {
+    if state.instances.is_empty() {
+        let line = Text::new(lang::t("worlds.picker.none"))
+            .size(12)
+            .font(fonts::Inter::REGULAR)
+            .color(color::text_muted());
+        return fixed_width_panel(line, Padding::new(12.0), MENU_WIDTH);
+    }
+    let rows: Vec<Element<'a, Message>> = state
+        .instances
+        .iter()
+        .map(|(id, name)| {
+            TextButton::ghost(name.as_str())
+                .on_press(Message::Pick {
+                    menu: menu.clone(),
+                    instance: id.clone(),
+                })
+                .into()
+        })
+        .collect();
+    fixed_width_panel(column(rows).spacing(2.0).width(220.0), Padding::new(6.0), MENU_WIDTH)
 }
 
 /// The look of a header button, drawn as a plain box so the popover receives its press. The primary one is green.

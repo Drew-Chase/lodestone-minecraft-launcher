@@ -52,8 +52,6 @@ pub enum Message {
     Search(String),
     /// Imports a world from a zip. The root asks for the file and carries the import out.
     Import,
-    /// Starts the instance, so the game creates a new world on its first load.
-    NewWorld,
     /// A world's button or menu row was picked, for the save at `path`. A separator sends `None`. The root carries
     /// the action out for the instance the page shows.
     Menu {
@@ -156,7 +154,6 @@ impl State {
             // The root carries these out, and the page reads its saves again on `Rescanned`, which the page
             // applies before this point.
             Message::Import
-            | Message::NewWorld
             | Message::Menu { .. }
             | Message::Rescanned { .. }
             | Message::OpenShared
@@ -279,7 +276,6 @@ impl State {
             Space::new().width(Fill),
             TextButton::labeled_icon(Icon::lucide().download(), lang::t("instance.worlds.from_shared"), Variant::Ghost).on_press(Message::OpenShared),
             TextButton::labeled_icon(Icon::lucide().upload(), lang::t("instance.worlds.import"), Variant::Ghost).on_press(Message::Import),
-            TextButton::labeled_icon(Icon::lucide().plus(), lang::t("instance.worlds.new"), Variant::Ghost).on_press(Message::NewWorld),
         ]
         .spacing(10)
         .align_y(alignment::Vertical::Center)

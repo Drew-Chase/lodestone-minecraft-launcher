@@ -1,6 +1,7 @@
-//! The shared worlds the Worlds tab adds to an instance: reading the shared `worlds/` folder for its dialog, extracting a
-//! download into the instance's `saves/`, and moving a download to the trash once the user has said so. The page keeps what
-//! its dialog shows; these are the reads and the changes on disk. A world the Discover page places goes in the same way.
+//! The shared worlds the Worlds tab and the Worlds page add to an instance: reading the shared `worlds/` folder for the
+//! instance's dialog, extracting a download into the instance's `saves/`, and moving a download to the trash once the user
+//! has said so. The pages keep what they show; these are the reads and the changes on disk. A world the Discover page
+//! places goes in the same way.
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,7 @@ use iced::Task;
 use lodestone_platforms::ContentType;
 use tracing::{info, warn};
 
+use super::instances::reveal_folder;
 use super::pages::instance::Message as InstanceMessage;
 use super::pages::instance::files::{self, world_archive};
 use super::pages::instance::worlds::Message as WorldsMessage;
@@ -39,10 +41,20 @@ impl LodestoneLauncher {
         )
     }
 
-    /// Extracts the shared world the dialog lists at `index` into the instance's `saves/`, and records where it came from,
-    /// as a pack does, so Discover shows it as added. The answer comes back as `SharedAdded`.
+    /// Extracts the shared world the dialog lists at `index` into the instance's `saves/`. The answer comes back as
+    /// `SharedAdded`.
     pub(super) fn add_shared_world(&self, instance: String, index: usize) -> Task<LodestoneAppMessage> {
-        let (Some(entry), Some(saves)) = (self.shared_entry(index), self.instance_saves(&instance)) else {
+        match self.shared_entry(index) {
+            Some(entry) => self.import_shared_world(instance, entry),
+            None => Task::none(),
+        }
+    }
+
+    /// Extracts the shared world `entry` into the `saves/` of `instance`, and records where it came from, as a pack does, so
+    /// Discover shows it as added. The instance's dialog and the Worlds page both import this way. The answer comes back as
+    /// `SharedAdded`.
+    pub(super) fn import_shared_world(&self, instance: String, entry: SharedEntry) -> Task<LodestoneAppMessage> {
+        let Some(saves) = self.instance_saves(&instance) else {
             return Task::none();
         };
         let download = entry.download.clone();
@@ -161,6 +173,83 @@ impl LodestoneLauncher {
         }
     }
 
+    /// Imports the download at `path`, which the Worlds page lists, into `instance`, through the same import the instance's
+    /// dialog uses. The answer comes back as `SharedAdded`.
+    pub(super) fn import_download(&self, instance: String, path: &Path) -> Task<LodestoneAppMessage> {
+        match self.worlds.download(path) {
+            Some(download) => self.import_shared_world(instance, download.entry.clone()),
+            None => Task::none(),
+        }
+    }
+
+    /// Asks before the download at `path` goes to the trash. The answer comes back as `DownloadDeleteAnswered`.
+    pub(super) fn ask_download_delete(&mut self, path: &Path) -> Task<LodestoneAppMessage> {
+        let Some(entry) = self.worlds.download(path).map(|download| download.entry.clone()) else {
+            return Task::none();
+        };
+        let name = shared_library::world_name(&entry);
+        let message = lang::t_with("instance.worlds.shared.delete.message", &[("name", name.as_str())]);
+        self.alerts
+            .show(Alert::danger(message).title(lang::t("instance.worlds.shared.delete.title")))
+            .map(move |confirmed| {
+                LodestoneAppMessage::World(WorldMessage::DownloadDeleteAnswered {
+                    entry: entry.clone(),
+                    confirmed,
+                })
+            })
+    }
+
+    /// Moves the download to the trash once the user has said yes. The download's folder goes with its zip, as a pack's
+    /// does. The answer comes back as `DownloadDeleted`.
+    pub(super) fn answer_download_delete(&self, entry: SharedEntry, confirmed: bool) -> Task<LodestoneAppMessage> {
+        if !confirmed {
+            return Task::none();
+        }
+        let target = shared_library::delete_target(&entry);
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || files::move_to_trash(&target))
+                    .await
+                    .map_err(|error| error.to_string())?
+            },
+            move |result| {
+                LodestoneAppMessage::World(WorldMessage::DownloadDeleted {
+                    entry: entry.clone(),
+                    result,
+                })
+            },
+        )
+    }
+
+    /// Forgets the record of a download that went to the trash, and reads the Worlds page again so it no longer lists. A
+    /// failure is reported.
+    pub(super) fn download_deleted(&mut self, entry: SharedEntry, result: Result<(), String>) -> Task<LodestoneAppMessage> {
+        match result {
+            Ok(()) => {
+                info!("Moved the downloaded world {} to the trash", entry.name);
+                let forget = match entry.download {
+                    Some(download) => self.forget_shared_download(ContentType::World, download),
+                    None => Task::none(),
+                };
+                Task::batch([forget, self.open_worlds()])
+            }
+            Err(error) => {
+                warn!("Deleting a downloaded world failed: {error}");
+                self.alerts
+                    .show(Alert::error(lang::t_with(
+                        "instance.worlds.shared.delete.failed",
+                        &[("error", error.as_str())],
+                    )))
+                    .discard()
+            }
+        }
+    }
+
+    /// Opens the folder the download at `path` is in, or the shared worlds folder for a loose zip.
+    pub(super) fn reveal_download(&self, path: &Path) -> Task<LodestoneAppMessage> {
+        reveal_folder(path.parent().unwrap_or(path).to_path_buf())
+    }
+
     /// The instance's `saves/` folder, for the instance `instance` names by its id.
     fn instance_saves(&self, instance: &str) -> Option<PathBuf> {
         let row = self.library.instance(instance)?;
@@ -183,7 +272,7 @@ impl LodestoneLauncher {
 }
 
 /// Whether a shared entry is a world's zip, which an import reads. A folder, or any other file, is not a world.
-fn is_world_archive(entry: &SharedEntry) -> bool {
+pub(crate) fn is_world_archive(entry: &SharedEntry) -> bool {
     !entry.is_dir && entry.path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
 }
 

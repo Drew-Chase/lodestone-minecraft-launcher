@@ -16,10 +16,11 @@ use lodestone_server::address::ServerAddress;
 use lodestone_server::lan::{self, Announcement};
 use lodestone_server::status;
 use tokio::sync::Semaphore;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::components::alert::Alert;
 use super::lang;
+use super::pages::instance::files::AddServerError;
 use super::pages::servers::{Message, Reply, RowAction, is_address, read_all};
 use super::{LodestoneAppMessage, LodestoneLauncher};
 
@@ -119,10 +120,10 @@ impl LodestoneLauncher {
                 Task::none()
             }
             Message::Submit => match self.servers.query().trim().to_owned() {
-                text if is_address(&text) => self.open_servers_dialog(None, text),
+                text if is_address(&text) => self.open_servers_dialog(None, text, None),
                 _ => Task::none(),
             },
-            Message::Add => self.open_servers_dialog(None, String::new()),
+            Message::Add => self.open_servers_dialog(None, String::new(), None),
             Message::RowMenu { address, index } => {
                 let saved = self.servers.listed_at(&address).is_some_and(|server| server.saved.is_some());
                 match RowAction::menu(saved).get(index) {
@@ -141,6 +142,13 @@ impl LodestoneLauncher {
                 warn!("Could not save the server: {error}");
                 self.alerts.show(Alert::error(error)).discard()
             }
+            Message::InstanceWritten {
+                instance,
+                name,
+                address,
+                favorite,
+                result,
+            } => self.instance_written(instance, name, address, favorite, result),
             Message::RemoveAnswered { id, confirmed } => match (confirmed, self.db.clone()) {
                 (true, Some(db)) => Task::perform(async move { db.remove_server(id).await }, |result| {
                     LodestoneAppMessage::Servers(Message::Written(result))
@@ -164,7 +172,7 @@ impl LodestoneLauncher {
                 None => self.save_new_server(server.name, server.address, true),
             },
             RowAction::Edit => match server.saved {
-                Some(saved) => self.open_servers_dialog(Some(saved), String::new()),
+                Some(saved) => self.open_servers_dialog(Some(saved), String::new(), None),
                 None => Task::none(),
             },
             RowAction::Remove => match server.saved {
@@ -199,6 +207,49 @@ impl LodestoneLauncher {
         Task::perform(async move { db.add_server(&name, &address, favorite, Local::now()).await }, |result| {
             LodestoneAppMessage::Servers(Message::Written(result))
         })
+    }
+
+    /// Reports a server that was added to an instance's list, or could not be. A server that was added is also kept as a
+    /// launcher favorite when its Favorite mark was on. Every list is read again, so the row shows the instance it is in.
+    fn instance_written(
+        &mut self,
+        instance: String,
+        name: String,
+        address: String,
+        favorite: bool,
+        result: Result<(), AddServerError>,
+    ) -> Task<LodestoneAppMessage> {
+        match result {
+            Ok(()) => {
+                info!("Added {address} to the server list of {instance}");
+                let kept = if favorite { self.favorite_server(name, address) } else { Task::none() };
+                Task::batch([kept, self.load_servers()])
+            }
+            Err(error) => {
+                let reason = match error {
+                    AddServerError::AlreadyListed => lang::t_with("servers.dialog.listed_in", &[("instance", instance.as_str())]),
+                    AddServerError::Unreadable => lang::t("servers.dialog.unreadable").to_owned(),
+                    AddServerError::Io(error) => error,
+                };
+                warn!("Could not add {address} to the server list of {instance}: {reason}");
+                self.alerts
+                    .show(Alert::error(lang::t_with(
+                        "servers.dialog.write_failed",
+                        &[("instance", instance.as_str()), ("error", reason.as_str())],
+                    )))
+                    .discard()
+            }
+        }
+    }
+
+    /// Keeps a server as a launcher favorite: the saved entry's mark is set when the launcher saved it and it is not a favorite
+    /// yet, and a new entry is saved when it has none.
+    fn favorite_server(&self, name: String, address: String) -> Task<LodestoneAppMessage> {
+        match self.servers.saved().iter().find(|saved| saved.address == address).cloned() {
+            Some(saved) if saved.favorite => Task::none(),
+            Some(saved) => self.write_server(saved.id, saved.name, saved.address, true),
+            None => self.save_new_server(name, address, true),
+        }
     }
 }
 

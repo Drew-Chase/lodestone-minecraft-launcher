@@ -200,7 +200,8 @@ pub fn table_row<Message: Clone + 'static>(
                     .spacing(6)
                     .align_y(alignment::Vertical::Center),
             )
-            .width(Length::Fixed(COL_ACTIONS)),
+            .width(Length::Fixed(COL_ACTIONS))
+            .align_x(alignment::Horizontal::Right),
         ]
         .spacing(12)
         .align_y(alignment::Vertical::Center)
@@ -208,6 +209,7 @@ pub fn table_row<Message: Clone + 'static>(
     )
     .width(Fill)
     .height(Length::Fixed(TABLE_ROW_HEIGHT))
+    .align_y(alignment::Vertical::Center)
     .padding(Padding::new(0.0).left(16).right(16))
     .style(move |_| container::Style {
         background: Some(Background::Color(if index % 2 == 1 { color!(0x101216) } else { Color::TRANSPARENT })),
@@ -433,7 +435,7 @@ fn kebab<Message: Clone + 'static>(menu: &Menu, on_select: Rc<dyn Fn(Option<Acti
 /// The primary button that loads the world.
 fn load_button<Message: Clone + 'static>(play: Message) -> Element<'static, Message> {
     TextButton::primary(lang::t("worlds.load"))
-        .padding(Padding::new(0.0).left(14.0).right(14.0).top(7.0).bottom(7.0))
+        .padding(Padding::new(0.0).left(14.0).right(14.0).top(8.0).bottom(8.0))
         .on_press(play)
         .into()
 }
