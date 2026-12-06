@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::*;
 use crate::app::activity::event::Event;
+use crate::app::activity::resolve::Nested;
 
 fn event(sources: &[&str], target: &str, count: i64) -> Event {
     Event {
@@ -27,7 +28,11 @@ fn resolver() -> Resolver {
                 id: Some("app".to_owned()),
             },
         ],
-        vec![(1, "app-core.jar".to_owned())],
+        vec![Nested {
+            outer: 1,
+            file_name: "app-core.jar".to_owned(),
+            id: Some("app-core".to_owned()),
+        }],
     )
 }
 

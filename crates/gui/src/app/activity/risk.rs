@@ -43,7 +43,9 @@ impl Level {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reason {
     InsideInstance,
+    GameNatives,
     LauncherFiles,
+    HardwareQuery,
     OutsideInstance,
     IntoModsFolder,
     JarOutsideMods,
@@ -79,7 +81,8 @@ impl Reason {
     pub fn weight(self) -> u8 {
         match self {
             Reason::InsideInstance => 0,
-            Reason::LocalAddress | Reason::KnownHost => 3,
+            Reason::LocalAddress | Reason::KnownHost | Reason::GameNatives => 3,
+            Reason::HardwareQuery => 15,
             Reason::LauncherFiles => 12,
             Reason::UnknownHost | Reason::OpensLink | Reason::NativeInside => 20,
             Reason::NativeSystem => 25,
@@ -107,6 +110,8 @@ impl Reason {
     pub fn key(self) -> &'static str {
         match self {
             Reason::InsideInstance => "activity.reason.inside_instance",
+            Reason::GameNatives => "activity.reason.game_natives",
+            Reason::HardwareQuery => "activity.reason.hardware_query",
             Reason::LauncherFiles => "activity.reason.launcher_files",
             Reason::OutsideInstance => "activity.reason.outside_instance",
             Reason::IntoModsFolder => "activity.reason.into_mods_folder",
@@ -209,6 +214,16 @@ const EXECUTABLES: &[&str] = &[
 
 fn file(operation: &str, target: &str, context: &Context) -> Vec<Reason> {
     let path = normal(target);
+    // LWJGL unpacks the game's native libraries into the launcher's natives folder on whatever thread first needs them, which
+    // can be a mod's. Those files are the game's own.
+    if path.starts_with(&format!("{}meta/natives/", context.data_root)) {
+        return vec![Reason::GameNatives];
+    }
+    // Reading what the system says of itself (devices under /sys, the CPU and memory under /proc) is how renderers and
+    // performance mods pick their settings. Writing there is not.
+    if matches!(operation, "read" | "list") && (path.starts_with("/sys/") || path.starts_with("/proc/")) {
+        return vec![Reason::HardwareQuery];
+    }
     let writes = matches!(operation, "write" | "move" | "delete");
     let mut reasons = sensitive(&path);
     if path.starts_with(&context.instance) || format!("{path}/") == context.instance {
@@ -562,12 +577,30 @@ const SHELLS: &[&str] = &[
 
 const LINK_OPENERS: &[&str] = &["xdg-open", "open", "explorer", "gio", "kde-open", "kde-open5"];
 
+/// Programs that only report on the hardware, which renderers such as Sodium run to pick their workarounds.
+const HARDWARE_QUERIES: &[&str] = &[
+    "lspci",
+    "lsusb",
+    "nvidia-smi",
+    "glxinfo",
+    "vulkaninfo",
+    "wmic",
+    "system_profiler",
+    "sysctl",
+    "ioreg",
+    "uname",
+    "sw_vers",
+];
+
 fn process(command: &str) -> Vec<Reason> {
     let program = first_word(command);
     let base = program.rsplit(['/', '\\']).next().unwrap_or(program).to_lowercase();
     let base = base.strip_suffix(".exe").unwrap_or(&base);
     if LINK_OPENERS.contains(&base) || (base == "rundll32" && command.to_lowercase().contains("url.dll")) {
         return vec![Reason::OpensLink];
+    }
+    if HARDWARE_QUERIES.contains(&base) {
+        return vec![Reason::HardwareQuery];
     }
     if SHELLS.contains(&base) || base == "rundll32" {
         return vec![Reason::StartsShell];

@@ -9,7 +9,7 @@ use std::path::Path;
 use tracing::{info, warn};
 
 use super::event::{self, Log};
-use super::resolve::{ModJar, Resolved, Resolver, nested_jars};
+use super::resolve::{ModJar, Resolved, Resolver, nested_mods};
 use crate::app::database::activity::ActivityRow;
 use crate::app::pages::instance::files::mods;
 
@@ -39,8 +39,8 @@ pub fn read(log: &Path, instance: &str, mods_dir: &Path) -> Result<Vec<ActivityR
     Ok(rows(&parsed, &resolver, instance, run))
 }
 
-/// A resolver over the jars in `mods_dir`. The jars' nested listings are read only when some source names a jar that is not
-/// in the folder itself, which is the only case they decide.
+/// A resolver over the jars in `mods_dir`. The jars' nested listings, with each nested jar's mod id, are read only when some
+/// source names a jar or a mod id the folder does not hold itself, which is the only case they decide.
 fn resolver_for(mods_dir: &Path, log: &Log) -> Resolver {
     let files = mods::scan(mods_dir);
     let jars: Vec<ModJar> = files
@@ -51,19 +51,18 @@ fn resolver_for(mods_dir: &Path, log: &Log) -> Resolver {
         })
         .collect();
     let plain = Resolver::new(jars.clone(), Vec::new());
-    let unmatched = log.events.iter().flat_map(|event| &event.sources).any(|source| {
-        !source.starts_with("mixin:")
-            && plain
-                .resolve(source)
-                .is_some_and(|resolved| !jars.iter().any(|jar| jar.file_name == resolved.jar))
-    });
+    let unmatched = log
+        .events
+        .iter()
+        .flat_map(|event| &event.sources)
+        .any(|source| !plain.knows_directly(source));
     if !unmatched {
         return plain;
     }
     let nested = jars
         .iter()
         .enumerate()
-        .flat_map(|(index, jar)| nested_jars(&mods_dir.join(&jar.file_name)).into_iter().map(move |name| (index, name)))
+        .flat_map(|(index, jar)| nested_mods(&mods_dir.join(&jar.file_name), index))
         .collect();
     Resolver::new(jars, nested)
 }

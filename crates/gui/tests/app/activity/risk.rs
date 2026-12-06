@@ -164,3 +164,30 @@ fn reasons_come_heaviest_first_and_the_score_is_the_heaviest() {
     assert_eq!(read.reasons, [Reason::Credentials, Reason::OutsideInstance]);
     assert_eq!(read.score, Reason::Credentials.weight());
 }
+
+#[test]
+fn the_games_natives_and_hardware_queries_seen_in_a_real_run_stay_low() {
+    // A real Fabric 1.21.1 run: LWJGL unpacked GLFW on a thread with Mod Menu on its stack, and Sodium ran lspci.
+    let natives = score(
+        "file",
+        "write",
+        "/home/p/.local/share/lodestone/meta/natives/fabric-loader-0.20.1-1.21.1/libglfw.so",
+    );
+    assert_eq!(natives.reasons, [Reason::GameNatives]);
+    assert_eq!(natives.level(), Level::None);
+    let lspci = score("process", "start", "lspci -vmm -d 10de:2c02");
+    assert_eq!(lspci.reasons, [Reason::HardwareQuery]);
+    assert_eq!(lspci.level(), Level::Low);
+}
+
+#[test]
+fn reading_system_information_is_low_but_writing_there_is_not() {
+    // Sodium read every /sys/bus/pci/devices/*/class in a real Fabric run to find the GPU.
+    assert_eq!(
+        score("file", "read", "/sys/bus/pci/devices/0000:0b:00.0/class").reasons,
+        [Reason::HardwareQuery]
+    );
+    assert_eq!(score("file", "list", "/sys/bus/pci/devices").reasons, [Reason::HardwareQuery]);
+    assert_eq!(score("file", "read", "/proc/cpuinfo").level(), Level::Low);
+    assert_ne!(score("file", "write", "/proc/sys/kernel/x").reasons, [Reason::HardwareQuery]);
+}

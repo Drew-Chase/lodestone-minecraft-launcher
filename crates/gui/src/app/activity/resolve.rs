@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Cursor, Read};
 use std::path::Path;
 
 /// A jar in `mods/`, as a source is matched against it.
@@ -58,12 +58,22 @@ pub struct Resolver {
     by_name: HashMap<String, usize>,
     by_id: HashMap<String, usize>,
     /// Each nested jar's file name in lower case, by the jar that ships it.
-    nested: HashMap<String, usize>,
+    nested_names: HashMap<String, usize>,
+    /// Each nested jar's mod id, by the jar that ships it.
+    nested_ids: HashMap<String, usize>,
+}
+
+/// A jar another jar ships inside itself: the shipping jar's index, the nested file's name, and the id it declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nested {
+    pub outer: usize,
+    pub file_name: String,
+    pub id: Option<String>,
 }
 
 impl Resolver {
-    /// A resolver over `jars`, with `nested` naming the jars each one ships: (outer index, inner file name).
-    pub fn new(jars: Vec<ModJar>, nested: Vec<(usize, String)>) -> Self {
+    /// A resolver over `jars`, with `nested` naming the jars each one ships.
+    pub fn new(jars: Vec<ModJar>, nested: Vec<Nested>) -> Self {
         let by_name = jars
             .iter()
             .enumerate()
@@ -74,16 +84,24 @@ impl Resolver {
             .enumerate()
             .filter_map(|(index, jar)| Some((jar.id.clone()?, index)))
             .collect();
-        let nested = nested
-            .into_iter()
-            .filter(|(index, _)| *index < jars.len())
-            .map(|(index, name)| (name.to_lowercase(), index))
-            .collect();
+        let nested: Vec<Nested> = nested.into_iter().filter(|nested| nested.outer < jars.len()).collect();
+        let nested_names = nested.iter().map(|nested| (nested.file_name.to_lowercase(), nested.outer)).collect();
+        let nested_ids = nested.iter().filter_map(|nested| Some((nested.id.clone()?, nested.outer))).collect();
         Self {
             jars,
             by_name,
             by_id,
-            nested,
+            nested_names,
+            nested_ids,
+        }
+    }
+
+    /// Whether `source` names a jar in the folder itself, or a mod id one of them declares. The nested listings are only
+    /// worth reading when some source does not.
+    pub fn knows_directly(&self, source: &str) -> bool {
+        match source.strip_prefix("mixin:") {
+            Some(id) => self.by_id.contains_key(id),
+            None => file_name_of(source).is_some_and(|name| self.by_name.contains_key(&name.to_lowercase())),
         }
     }
 
@@ -91,7 +109,7 @@ impl Resolver {
     /// did is kept: the jar may have been removed since the run.
     pub fn resolve(&self, source: &str) -> Option<Resolved> {
         if let Some(id) = source.strip_prefix("mixin:") {
-            return Some(match self.by_id.get(id) {
+            return Some(match self.by_id.get(id).or_else(|| self.nested_ids.get(id)) {
                 Some(&index) => self.resolved(index),
                 None => Resolved {
                     key: id.to_owned(),
@@ -101,13 +119,31 @@ impl Resolver {
         }
         let name = file_name_of(source)?;
         let lower = name.to_lowercase();
-        if let Some(&index) = self.by_name.get(&lower).or_else(|| self.nested.get(&lower)) {
+        let found = self
+            .by_name
+            .get(&lower)
+            .or_else(|| self.nested_names.get(&lower))
+            .copied()
+            .or_else(|| self.by_id_prefix(&lower));
+        if let Some(index) = found {
             return Some(self.resolved(index));
         }
         Some(Resolved {
             key: stem(&name).to_owned(),
             jar: name,
         })
+    }
+
+    /// The jar whose mod, or one of whose nested mods, has the longest id that starts `name` and is followed by a dash.
+    /// Fabric extracts a nested jar as `<id>-<version>-<hash>.jar` in `.fabric/processedMods`, which is no name the
+    /// shipping jar uses, so the id is what ties the two together.
+    fn by_id_prefix(&self, name: &str) -> Option<usize> {
+        self.by_id
+            .iter()
+            .chain(self.nested_ids.iter())
+            .filter(|(id, _)| name.strip_prefix(id.to_lowercase().as_str()).is_some_and(|rest| rest.starts_with('-')))
+            .max_by_key(|(id, _)| id.len())
+            .map(|(_, &index)| index)
     }
 
     fn resolved(&self, index: usize) -> Resolved {
@@ -143,31 +179,59 @@ pub fn file_name_of(location: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// The file names of the jars `jar` ships inside itself. A jar that cannot be read ships none.
-pub fn nested_jars(jar: &Path) -> Vec<String> {
+/// The largest nested jar read for its id. Nested mods are small; anything bigger is a bundled library.
+const NESTED_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// The jars `jar` ships inside itself (`META-INF/jars/` for Fabric and Quilt, `META-INF/jarjar/` for Forge and NeoForge),
+/// each with the mod id it declares. `outer` is the shipping jar's index. A jar that cannot be read ships none.
+pub fn nested_mods(jar: &Path, outer: usize) -> Vec<Nested> {
     let Ok(file) = File::open(jar) else {
         return Vec::new();
     };
     let Ok(mut archive) = zip::ZipArchive::new(BufReader::new(file)) else {
         return Vec::new();
     };
-    let mut names = Vec::new();
-    for index in 0..archive.len() {
-        let Ok(entry) = archive.by_index_raw(index) else {
+    let names: Vec<String> = archive
+        .file_names()
+        .filter_map(|path| path.ok().map(|path| path.into_owned()))
+        .filter(|path| (path.starts_with("META-INF/jars/") || path.starts_with("META-INF/jarjar/")) && path.ends_with(".jar"))
+        .collect();
+    let mut nested = Vec::new();
+    for path in names {
+        let Some(file_name) = path.rsplit('/').next().map(str::to_owned) else {
             continue;
         };
-        let Ok(path) = entry.name() else {
-            continue;
+        let mut bytes = Vec::new();
+        let id = match archive.by_name(&path) {
+            Ok(entry) if entry.size() <= NESTED_LIMIT => entry.take(NESTED_LIMIT).read_to_end(&mut bytes).ok().and_then(|_| declared_id(&bytes)),
+            _ => None,
         };
-        let nested = path.starts_with("META-INF/jars/") || path.starts_with("META-INF/jarjar/");
-        if nested
-            && path.ends_with(".jar")
-            && let Some(name) = path.rsplit('/').next()
-        {
-            names.push(name.to_owned());
-        }
+        nested.push(Nested { outer, file_name, id });
     }
-    names
+    nested
+}
+
+/// The mod id a jar's bytes declare: `fabric.mod.json`'s `id`, `quilt.mod.json`'s `quilt_loader.id`, or the first `modId`
+/// of a Forge or NeoForge `mods.toml`.
+pub fn declared_id(bytes: &[u8]) -> Option<String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut text = |name: &str| -> Option<String> {
+        let mut entry = archive.by_name(name).ok()?;
+        let mut text = String::new();
+        entry.read_to_string(&mut text).ok()?;
+        Some(text)
+    };
+    if let Some(json) = text("fabric.mod.json").and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()) {
+        return json.get("id")?.as_str().map(str::to_owned);
+    }
+    if let Some(json) = text("quilt.mod.json").and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()) {
+        return json.get("quilt_loader")?.get("id")?.as_str().map(str::to_owned);
+    }
+    let toml = text("META-INF/neoforge.mods.toml").or_else(|| text("META-INF/mods.toml"))?;
+    toml.lines().find_map(|line| {
+        let (key, value) = line.trim().split_once('=')?;
+        (key.trim() == "modId").then(|| value.trim().trim_matches('"').to_owned())
+    })
 }
 
 #[cfg(test)]
