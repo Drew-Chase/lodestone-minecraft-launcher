@@ -78,7 +78,7 @@ pub(super) fn view<'a>(page: &'a ResourcePage, status: &ProjectStatus) -> Elemen
     }
 
     row![
-        picture(listing.icon_url.as_deref().and_then(|url| page.icon(url, ICON_SIZE)), ICON_SIZE),
+        picture(page.icon_url().and_then(|url| page.icon(url, ICON_SIZE)), ICON_SIZE),
         column(info).spacing(8).width(Length::Fill),
         actions(listing, status),
     ]

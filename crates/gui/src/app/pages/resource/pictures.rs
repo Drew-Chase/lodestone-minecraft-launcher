@@ -44,7 +44,7 @@ impl ResourcePage {
     /// the page was away is asked for; one still held is not asked for twice.
     pub fn reshown(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        let icon = self.listing.as_ref().and_then(|listing| listing.icon_url.clone());
+        let icon = self.icon_url().map(str::to_owned);
         effects.extend(self.wanted_icons(icon, header::ICON_SIZE));
         let avatars: Vec<String> = match &self.details {
             Load::Loaded(details) => details.info.creators.iter().filter_map(|creator| creator.avatar_url.clone()).collect(),

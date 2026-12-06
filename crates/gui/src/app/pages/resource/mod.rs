@@ -274,6 +274,14 @@ impl ResourcePage {
         Some(self.details().map_or(listing.name.as_str(), |details| details.name.as_str()))
     }
 
+    /// The address of the project's icon: the one the card or the Mods tab gave the page, else the one the platform's
+    /// details name once they have loaded. A page opened from a Mods tab row, a dependency or a notification gives none
+    /// of its own, so the details supply it.
+    pub fn icon_url(&self) -> Option<&str> {
+        let given = self.listing.as_ref().and_then(|listing| listing.icon_url.as_deref());
+        given.or_else(|| self.details().and_then(|details| details.icon_url.as_deref()))
+    }
+
     /// Carries out one message, and returns the requests it starts.
     pub fn update(&mut self, message: Message) -> Vec<Effect> {
         match message {
@@ -296,6 +304,8 @@ impl ResourcePage {
                     let readme_urls: Vec<String> = self.readme.as_ref().map(readme_pictures).unwrap_or_default();
                     self.details = Load::Loaded(details);
                     let mut effects = self.gallery_effects();
+                    let icon = self.icon_url().map(str::to_owned);
+                    effects.extend(self.wanted_icons(icon, header::ICON_SIZE));
                     effects.extend(self.wanted_icons(avatars, SMALL_ICON));
                     effects.extend(self.wanted_all(readme_urls));
                     effects.extend(self.description_effects());

@@ -140,13 +140,15 @@ impl LodestoneLauncher {
         };
         // The platform's name, once the details have loaded. A record keeps the name the action gives it.
         let name = self.resource.name().unwrap_or(listing.name.as_str()).to_string();
+        // The picture the page shows, which the details supply when the card or the Mods tab gave none.
+        let icon_url = self.resource.icon_url().map(str::to_owned);
         let project = |version_id: Option<String>| Project {
             source: listing.source,
             content: listing.content,
             project_id: listing.project_id.clone(),
             name: name.clone(),
             web_url: listing.web_url.clone(),
-            icon_url: listing.icon_url.clone(),
+            icon_url: icon_url.clone(),
             game_versions: Vec::new(),
             version_id,
         };

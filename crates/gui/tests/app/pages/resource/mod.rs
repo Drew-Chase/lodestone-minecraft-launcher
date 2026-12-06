@@ -317,3 +317,69 @@ fn showing_another_project_forgets_the_description_and_its_open_spoilers() {
     assert!(page.description.is_none());
     assert!(page.spoilers.is_empty());
 }
+
+/// The icon addresses the effects ask for, each with the side it is drawn at in device pixels, in order.
+fn asked_icons(effects: &[Effect]) -> Vec<(String, u32)> {
+    effects
+        .iter()
+        .flat_map(|effect| match effect {
+            Effect::Icons(icons) => icons.clone(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// The icon the platform gives the test project.
+const NAMED_ICON: &str = "https://cdn.example/sodium.png";
+
+/// The details of the test project, with the icon the platform gives it.
+fn iconed_details() -> ContentDetails {
+    ContentDetails {
+        icon_url: Some(NAMED_ICON.to_string()),
+        ..details(0)
+    }
+}
+
+#[test]
+fn a_page_opened_without_an_icon_asks_for_the_one_its_details_name() {
+    let mut page = ResourcePage::default();
+    let opened = page.show(listing(), None);
+    assert!(asked_icons(&opened).is_empty(), "the Mods tab gave no icon, so none is asked for yet");
+    let generation = page.generation();
+    let effects = page.update(Message::Details {
+        generation,
+        result: Ok(Box::new(iconed_details())),
+    });
+    let px = scale::device_px(header::ICON_SIZE);
+    assert_eq!(asked_icons(&effects), vec![(NAMED_ICON.to_string(), px)]);
+    assert_eq!(page.icon_url(), Some(NAMED_ICON));
+}
+
+#[test]
+fn an_icon_the_card_gave_is_not_asked_for_again_when_the_details_name_it() {
+    let mut card = listing();
+    card.icon_url = Some(NAMED_ICON.to_string());
+    let mut page = ResourcePage::default();
+    let px = scale::device_px(header::ICON_SIZE);
+    assert_eq!(asked_icons(&page.show(card, None)), vec![(NAMED_ICON.to_string(), px)]);
+    let generation = page.generation();
+    let effects = page.update(Message::Details {
+        generation,
+        result: Ok(Box::new(iconed_details())),
+    });
+    assert!(asked_icons(&effects).is_empty(), "the card's icon was asked for already");
+}
+
+#[test]
+fn a_returning_page_asks_again_for_the_icon_its_details_name() {
+    let mut page = ResourcePage::default();
+    page.show(listing(), None);
+    let generation = page.generation();
+    page.update(Message::Details {
+        generation,
+        result: Ok(Box::new(iconed_details())),
+    });
+    page.clear_pictures();
+    let px = scale::device_px(header::ICON_SIZE);
+    assert_eq!(asked_icons(&page.reshown()), vec![(NAMED_ICON.to_string(), px)]);
+}
