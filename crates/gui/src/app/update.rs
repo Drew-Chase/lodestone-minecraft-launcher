@@ -259,7 +259,6 @@ impl LodestoneLauncher {
             LodestoneAppMessage::InstanceResetAnswered { instance, confirmed } => self.instance_reset_answered(instance, confirmed),
             LodestoneAppMessage::SettingsSaved(result) => self.settings_saved(result),
             LodestoneAppMessage::VersionsPrefetched(result) => self.versions_prefetched(result),
-            LodestoneAppMessage::AccountSwitched(account, result) => self.account_switched(account, result),
             LodestoneAppMessage::AccountMenu(message) => self.account_menu(message),
             LodestoneAppMessage::ProfileChangeConfirmed(confirmed) => self.profile_change_confirmed(confirmed),
             LodestoneAppMessage::LocalDataAnswered(confirmed) => self.local_data_answered(confirmed),
@@ -528,7 +527,7 @@ impl LodestoneLauncher {
                 Task::none()
             }
             LodestoneAppMessage::Game(message) => self.game_message(message),
-            LodestoneAppMessage::SessionRefreshed(result) => self.session_refreshed(result),
+            LodestoneAppMessage::SessionRefreshed(key, result) => self.session_refreshed(key, result),
             // Another launcher was started: this one shows its window, which may be minimized, and takes focus.
             // A close asked for by the window, or by the titlebar: a running game is asked about first.
             LodestoneAppMessage::CloseRequested(_) => self.close_requested(),

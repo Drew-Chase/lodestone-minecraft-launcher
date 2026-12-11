@@ -57,6 +57,8 @@ impl LodestoneLauncher {
         self.pending_change = None;
         self.waiting_change = None;
         self.restoring = None;
+        self.sessions.clear();
+        self.switching_to = None;
         self.adding_account = false;
         // The setup choice is in the preferences that were just cleared, so the wizard starts again from its first step.
         self.setup_finished = false;

@@ -9,6 +9,8 @@
 use lodestone_snapshots::model::{LIMIT_DEFAULT, clamp_limit};
 use serde::{Deserialize, Serialize};
 
+use crate::app::storage::AccountRef;
+
 /// The heap a game gets when nothing says otherwise, in megabytes.
 pub const DEFAULT_MEMORY_MB: u32 = 4096;
 
@@ -199,6 +201,9 @@ pub struct InstanceSettings {
     /// Whether the instance's mods are left unchecked for newer releases, so no Update button or update count shows and
     /// nothing asks the platforms. Not inherited, and kept by a reset.
     pub mod_updates_disabled: bool,
+    /// The account every launch of the instance plays as, whatever account is selected. `None` plays as the selected
+    /// account. Not inherited, and kept by a reset.
+    pub account: Option<AccountRef>,
 }
 
 impl InstanceSettings {
@@ -252,12 +257,13 @@ impl InstanceSettings {
         .count()
     }
 
-    /// Drops every launch override, so each setting inherits again. Versions and snapshots are kept.
+    /// Drops every launch override, so each setting inherits again. Versions, snapshots and the account are kept.
     pub fn reset(&mut self) {
         *self = Self {
             snapshots: self.snapshots,
             snapshot_limit: self.snapshot_limit,
             mod_updates_disabled: self.mod_updates_disabled,
+            account: self.account.clone(),
             ..Self::default()
         };
     }

@@ -171,3 +171,29 @@ fn an_instance_row_saved_before_the_overlay_setting_inherits_it() {
     assert_eq!(settings.mangohud, None);
     assert_eq!(settings.memory_mb, Some(8192));
 }
+
+#[test]
+fn an_account_pin_survives_a_reset_and_is_not_a_launch_override() {
+    let mut settings = InstanceSettings {
+        account: Some(AccountRef::Offline { username: "Alex".into() }),
+        ..InstanceSettings::default()
+    };
+    assert_eq!(settings.inherited_count(), 15, "the pin is not one of the inherited launch settings");
+    settings.reset();
+    assert_eq!(settings.account, Some(AccountRef::Offline { username: "Alex".into() }));
+}
+
+#[test]
+fn a_stored_row_without_an_account_plays_as_the_selected_account_and_a_pin_reads_back() {
+    let old: InstanceSettings = serde_json::from_str(r#"{ "memory_mb": 2048 }"#).expect("an older row parses");
+    assert_eq!(old.account, None);
+    let pinned = InstanceSettings {
+        account: Some(AccountRef::Microsoft {
+            uuid: Some("abc".into()),
+            username: "Alex".into(),
+        }),
+        ..InstanceSettings::default()
+    };
+    let json = serde_json::to_string(&pinned).expect("serialises");
+    assert_eq!(serde_json::from_str::<InstanceSettings>(&json).expect("reads back"), pinned);
+}

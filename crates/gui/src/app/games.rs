@@ -8,12 +8,10 @@ use std::time::Duration;
 
 use chrono::{DateTime, Local, Utc};
 use iced::{Task, window};
-use lodestone_minecraft_authentication::Session;
 use sipper::Sender as ProgressSender;
 use sipper::{Sipper, sipper};
 use tracing::{info, warn};
 
-use super::auth::RefreshError;
 use super::{Account, LodestoneAppMessage, LodestoneLauncher};
 use crate::app::components::alert::Alert;
 use crate::app::lang;
@@ -110,15 +108,20 @@ impl LodestoneLauncher {
         self.begin_launch(id, serial, quick_play)
     }
 
-    /// Starts the launch `serial` of `id` once its session is fresh. A Microsoft session close to
-    /// expiry is refreshed first, one refresh at a time, and the launch waits for that refresh.
-    fn begin_launch(&mut self, id: &str, serial: u64, quick_play: Option<QuickPlay>) -> Task<LodestoneAppMessage> {
-        let Some(account) = self.account.clone() else {
-            self.games.finish_preparing(id, serial);
-            return Task::none();
+    /// Starts the launch `serial` of `id` once the session of the account it plays as is fresh. That is the instance's own
+    /// account when it names one, and the selected account otherwise. A Microsoft session close to expiry is refreshed first,
+    /// one refresh per account at a time, and the launch waits for that refresh. The account is looked up again each time, so
+    /// a launch that waited picks up the session the refresh produced.
+    pub(super) fn begin_launch(&mut self, id: &str, serial: u64, quick_play: Option<QuickPlay>) -> Task<LodestoneAppMessage> {
+        let account = match self.launch_account(id) {
+            Ok(account) => account,
+            Err(missing) => {
+                self.games.finish_preparing(id, serial);
+                return self.report_missing_account(id, missing);
+            }
         };
         match prepare::session_check(&account, prepare::unix_now()) {
-            SessionCheck::Fresh => self.start_preparing(id, serial, quick_play),
+            SessionCheck::Fresh => self.start_preparing(id, serial, quick_play, account),
             SessionCheck::SignInAgain => {
                 self.games.finish_preparing(id, serial);
                 warn!("Launching {id} failed: the Microsoft session needs a sign in");
@@ -127,17 +130,21 @@ impl LodestoneLauncher {
                     .discard()
             }
             SessionCheck::Refresh(token) => {
-                // A refresh already running takes this launch among the ones waiting for it.
-                self.games.wait_for_session(id, serial, quick_play);
-                self.start_session_refresh(token)
+                let Account::Microsoft { session } = &account else {
+                    return Task::none();
+                };
+                let key = prepare::session_key(session);
+                // A refresh of this account already running takes this launch among the ones waiting for it.
+                self.games.wait_for_session(&key, id, serial, quick_play);
+                self.start_session_refresh(key, token)
             }
         }
     }
 
-    /// Starts preparing the launch `serial` of `id` with the account signed in now.
-    fn start_preparing(&mut self, id: &str, serial: u64, quick_play: Option<QuickPlay>) -> Task<LodestoneAppMessage> {
-        let (Some(instance), Some(account)) = (self.library.instance(id), self.account.clone()) else {
-            warn!("Launch of {id} ignored: the instance is not loaded or nobody is signed in");
+    /// Starts preparing the launch `serial` of `id` as `account`.
+    fn start_preparing(&mut self, id: &str, serial: u64, quick_play: Option<QuickPlay>, account: Account) -> Task<LodestoneAppMessage> {
+        let Some(instance) = self.library.instance(id) else {
+            warn!("Launch of {id} ignored: the instance is not loaded");
             self.games.finish_preparing(id, serial);
             return Task::none();
         };
@@ -155,7 +162,7 @@ impl LodestoneLauncher {
             },
             account,
         };
-        info!("Preparing {} for launch", instance.name);
+        info!("Preparing {} for launch as {}", instance.name, request.account.username());
         let (progress_id, done_id) = (id.to_string(), id.to_string());
         let (task, abort) = Task::sip(
             prepare::prepare(request),
@@ -177,85 +184,6 @@ impl LodestoneLauncher {
         .abortable();
         self.games.begin(id, serial, abort);
         task
-    }
-
-    /// Applies the result of a Microsoft session refresh. The launches that waited for it start with
-    /// the new session, or all fail with the reason when the refresh failed. The refresh that restores
-    /// the sign-in at boot also fetches the restored profile's appearance, or reports why it failed.
-    pub(super) fn session_refreshed(&mut self, result: Result<Session, RefreshError>) -> Task<LodestoneAppMessage> {
-        let (spent, waiting) = self.games.finish_refresh();
-        // The refresh applies only while the signed-in session still holds the token it spent.
-        let current = spent.is_some_and(|token| self.signed_in_with_refresh_token(&token));
-        let restoring = self.restoring.take();
-        match result {
-            Ok(session) => {
-                let applied = current;
-                let mut tasks = vec![if applied { self.keep_session(session) } else { Task::none() }];
-                if applied && restoring.is_some() {
-                    info!("Restored the Microsoft sign-in");
-                    tasks.push(self.appearance_task());
-                }
-                for (id, serial, quick_play) in waiting {
-                    if !self.games.is_preparing_with(&id, serial) {
-                        // The launch was stopped while it waited.
-                        continue;
-                    }
-                    tasks.push(if applied {
-                        self.start_preparing(&id, serial, quick_play)
-                    } else {
-                        self.begin_launch(&id, serial, quick_play)
-                    });
-                }
-                // A skin or cape change that waited for this refresh goes ahead with the new session.
-                tasks.push(self.resume_profile_change(applied));
-                Task::batch(tasks)
-            }
-            Err(error) => {
-                warn!("Refreshing the Microsoft session failed: {}", error.message);
-                let mut tasks = Vec::new();
-                let mut failed = false;
-                for (id, serial, _) in waiting {
-                    failed |= self.games.finish_preparing(&id, serial);
-                }
-                if failed {
-                    tasks.push(
-                        self.alerts
-                            .show(Alert::error(lang::t_with("launch.failed", &[("error", error.message.as_str())])))
-                            .discard(),
-                    );
-                }
-                let mut alerted = failed;
-                if self.waiting_change.take().is_some() {
-                    tasks.push(self.alerts.show(Alert::warn(lang::t("skins.sign_in_again"))).discard());
-                    alerted = true;
-                }
-                if let Some(username) = restoring
-                    && current
-                {
-                    tasks.push(self.restore_failed(username, error, alerted));
-                }
-                Task::batch(tasks)
-            }
-        }
-    }
-
-    /// Starts the single Microsoft session refresh, which spends `token`, unless one is already
-    /// running; then the caller waits for that one. The result comes back as `SessionRefreshed`.
-    pub(super) fn start_session_refresh(&mut self, token: String) -> Task<LodestoneAppMessage> {
-        if !self.games.start_refresh(token.clone()) {
-            return Task::none();
-        }
-        info!("Refreshing the Microsoft session");
-        let auth = self.auth.clone();
-        Task::perform(
-            async move { auth.login_with_refresh_token(&token).await.map_err(RefreshError::from) },
-            LodestoneAppMessage::SessionRefreshed,
-        )
-    }
-
-    /// Whether the signed-in account is a Microsoft session holding `token` as its refresh token.
-    fn signed_in_with_refresh_token(&self, token: &str) -> bool {
-        matches!(&self.account, Some(Account::Microsoft { session }) if session.refresh_token.as_deref() == Some(token))
     }
 
     /// Stops every run of `id`, and its preparation if one is under way. A reattached run is killed
@@ -612,25 +540,6 @@ impl LodestoneLauncher {
             return Task::none();
         }
         self.checkpoint().chain(self.exit_launcher())
-    }
-
-    /// Keeps a Microsoft session that a refresh produced, and the refresh token it carries, so the
-    /// next launch and the next start of the launcher use them.
-    fn keep_session(&mut self, session: Session) -> Task<LodestoneAppMessage> {
-        let save = match &session.refresh_token {
-            Some(refresh_token) => {
-                self.credentials
-                    .add_and_make_primary(crate::app::storage::StoredAccount::Microsoft(crate::app::storage::StoredMicrosoft {
-                        refresh_token: refresh_token.clone(),
-                        username: session.profile.name.clone(),
-                        uuid: Some(session.profile.id.clone()),
-                    }));
-                self.save_credentials()
-            }
-            None => Task::none(),
-        };
-        self.account = Some(Account::Microsoft { session });
-        save
     }
 }
 

@@ -142,8 +142,8 @@ impl RunsOpen {
 /// A launch waiting for a session refresh: its instance id, its serial, and the world it quick plays into.
 type WaitingLaunch = (String, u64, Option<QuickPlay>);
 
-/// The Microsoft session refresh in flight: the refresh token it spends, and the launches waiting
-/// for it. A refresh token is good for one use, so every launch that needs the refresh shares one.
+/// A Microsoft session refresh in flight: the refresh token it spends, and the launches waiting
+/// for it. A refresh token is good for one use, so every launch that needs an account's refresh shares one.
 #[derive(Debug, Default)]
 struct Refresh {
     /// The refresh token being spent, while a refresh runs.
@@ -167,8 +167,9 @@ pub struct Games {
     console: HashMap<u64, VecDeque<LogLine>>,
     /// Reads the standard output of each run into its console rows, so an event shows once it has arrived whole.
     output: HashMap<u64, OutputReader>,
-    /// The Microsoft session refresh in flight, and the launches that wait for it.
-    refresh: Refresh,
+    /// The Microsoft session refresh in flight for each account (keyed by `prepare::account_key`), and the launches that
+    /// wait for it. Accounts refresh independently, and one account never has two refreshes at once.
+    refreshes: HashMap<String, Refresh>,
     serial: u64,
 }
 
@@ -192,27 +193,35 @@ impl Games {
         );
     }
 
-    /// Records a launch that waits for a Microsoft session refresh before it prepares. It shows as
+    /// Records a launch that waits for the session refresh of `account` before it prepares. It shows as
     /// preparing, so a second press does not start it again, and it has nothing to abort until then.
-    pub fn wait_for_session(&mut self, instance: &str, serial: u64, quick_play: Option<QuickPlay>) {
+    pub fn wait_for_session(&mut self, account: &str, instance: &str, serial: u64, quick_play: Option<QuickPlay>) {
         let (_task, abort) = Task::<()>::none().abortable();
         self.begin(instance, serial, abort);
-        self.refresh.waiting.push((instance.to_string(), serial, quick_play));
+        self.refreshes
+            .entry(account.to_string())
+            .or_default()
+            .waiting
+            .push((instance.to_string(), serial, quick_play));
     }
 
-    /// Starts a session refresh that spends `token`, unless one is already running. Returns whether
-    /// this call started it.
-    pub fn start_refresh(&mut self, token: String) -> bool {
-        if self.refresh.token.is_some() {
+    /// Starts a session refresh of `account` that spends `token`, unless one is already running for that account.
+    /// Returns whether this call started it.
+    pub fn start_refresh(&mut self, account: &str, token: String) -> bool {
+        let refresh = self.refreshes.entry(account.to_string()).or_default();
+        if refresh.token.is_some() {
             return false;
         }
-        self.refresh.token = Some(token);
+        refresh.token = Some(token);
         true
     }
 
-    /// Ends the refresh in flight. Returns the refresh token it spent and the launches that waited for it.
-    pub fn finish_refresh(&mut self) -> (Option<String>, Vec<WaitingLaunch>) {
-        (self.refresh.token.take(), std::mem::take(&mut self.refresh.waiting))
+    /// Ends the refresh of `account` in flight. Returns the refresh token it spent and the launches that waited for it.
+    pub fn finish_refresh(&mut self, account: &str) -> (Option<String>, Vec<WaitingLaunch>) {
+        self.refreshes
+            .remove(account)
+            .map(|refresh| (refresh.token, refresh.waiting))
+            .unwrap_or_default()
     }
 
     /// Whether the launch `serial` of `instance` is still the one being prepared, so it has not been

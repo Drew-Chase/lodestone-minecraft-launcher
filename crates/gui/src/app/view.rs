@@ -428,6 +428,10 @@ impl LodestoneLauncher {
                     self.instance_install(),
                     &self.world_pins,
                     self.versions_busy(),
+                    crate::app::pages::instance::settings::Accounts {
+                        credentials: &self.credentials,
+                        faces: &self.account_faces,
+                    },
                 )
                 .map(LodestoneAppMessage::Instance),
             Page::Resource => match self.resource_status() {

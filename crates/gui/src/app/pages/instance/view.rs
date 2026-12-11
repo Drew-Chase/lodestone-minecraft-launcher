@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use iced::widget::{Text, column, container, stack};
 use iced::{Element, Fill, Padding, Size, alignment};
 
-use super::{GUTTER, InstancePage, Message, Tab, content, hero, logs, mods, screenshots, snapshots};
+use super::{GUTTER, InstancePage, Message, Tab, content, hero, logs, mods, screenshots, settings, snapshots};
 use crate::app::components::Tabs;
 use crate::app::components::instance_card::install_status;
 use crate::app::components::scrollbar;
@@ -26,6 +26,7 @@ impl InstancePage {
         install: Option<&'a Pending>,
         pins: &'a WorldPins,
         busy: Option<&'static str>,
+        accounts: settings::Accounts<'a>,
     ) -> Element<'a, Message> {
         let Some(instance) = &self.instance else {
             return self.empty_state();
@@ -38,7 +39,7 @@ impl InstancePage {
         let page = column![
             hero::hero(instance, self.files.as_ref(), controls, viewport),
             self.tab_bar(),
-            self.tab_body(instance, game.console, pins, busy, viewport),
+            self.tab_body(instance, game.console, pins, busy, accounts, viewport),
         ]
         .width(Fill)
         .height(Fill);
@@ -128,6 +129,7 @@ impl InstancePage {
         console: Option<&'a VecDeque<logs::LogLine>>,
         pins: &'a WorldPins,
         busy: Option<&'static str>,
+        accounts: settings::Accounts<'a>,
         viewport: Size,
     ) -> Element<'a, Message> {
         let content: Element<'a, Message> = match self.tab {
@@ -139,7 +141,7 @@ impl InstancePage {
             Tab::Logs => self.logs.view(console).map(Message::Logs),
             Tab::Settings => self
                 .settings
-                .view(instance, &self.folder, crate::app::components::page::is_narrow(viewport.width))
+                .view(instance, &self.folder, crate::app::components::page::is_narrow(viewport.width), accounts)
                 .map(Message::Settings),
         };
         // The mod list pads its own gutters, so its scrollbar sits in the page's gutter. The settings page scrolls its

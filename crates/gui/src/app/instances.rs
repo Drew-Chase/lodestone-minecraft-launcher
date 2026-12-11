@@ -390,6 +390,7 @@ impl LodestoneLauncher {
             Edit::Snapshots(on) => instance.settings.snapshots = on,
             Edit::ModUpdates(enabled) => instance.settings.mod_updates_disabled = !enabled,
             Edit::SnapshotLimit(limit) => instance.settings.snapshot_limit = limit.map(lodestone_snapshots::model::clamp_limit),
+            Edit::Account(account) => instance.settings.account = account,
             Edit::Reset => instance.settings.reset(),
             Edit::MinecraftVersion(version) => {
                 // Vanilla starts the version itself. A modded instance installs its loader again at its next launch.

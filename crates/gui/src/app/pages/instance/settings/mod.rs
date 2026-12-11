@@ -6,6 +6,8 @@
 //! saved copy back, so the page shows what is stored.
 
 mod general;
+
+pub use general::Accounts;
 mod nav;
 mod sections;
 
@@ -27,6 +29,7 @@ use crate::app::launch_settings::{EnvVar, InstanceSettings, LaunchChange, Launch
 use crate::app::pages::library::instance::{Biome, Instance, InstanceIcon, Loader};
 use crate::app::pages::library::new_instance::banner::{self, SCENE_COUNT};
 use crate::app::pages::library::new_instance::{BannerChoice, IconChoice, Upload, banner_editor, icon_editor, upload};
+use crate::app::storage::AccountRef;
 use crate::app::theme::color;
 
 /// The sections of the page, in order. The sidebar lists them, and each one has an anchor the page scrolls to.
@@ -143,6 +146,8 @@ pub enum Edit {
     Icon(IconChoice),
     /// The icon picture an upload was written to, relative to the instance folder.
     IconWritten(Result<PathBuf, String>),
+    /// The account every launch plays as. `None` plays as the selected account.
+    Account(Option<AccountRef>),
     /// Every launch setting goes back to the global defaults. The root asks first.
     Reset,
     /// A picture could not be read or written. The root reports it.
@@ -522,7 +527,7 @@ impl State {
     }
 
     /// The tab: the sidebar, then the page of sections, which scrolls on its own beside the sidebar.
-    pub fn view<'a>(&'a self, instance: &'a Instance, folder: &'a Path, narrow: bool) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, instance: &'a Instance, folder: &'a Path, narrow: bool, accounts: Accounts<'a>) -> Element<'a, Message> {
         let Some(resolved) = self.resolved.as_ref() else {
             return Space::new().into();
         };
@@ -535,7 +540,7 @@ impl State {
         };
         let inherited = self.overrides.as_ref().map_or(0, InstanceSettings::inherited_count);
         let page = column![
-            block(Section::General, general::body(instance, narrow)),
+            block(Section::General, general::body(instance, narrow, accounts)),
             block(Section::JavaMemory, launch_rows::java_memory(shown, launch_edit)),
             block(Section::Window, launch_rows::window(shown, &self.draft, launch_edit, Message::Resolution),),
             block(Section::LaunchArgs, launch_rows::launch_args(shown, launch_edit)),

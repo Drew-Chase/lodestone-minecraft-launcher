@@ -33,6 +33,15 @@ pub struct StoredMicrosoft {
 }
 
 impl StoredMicrosoft {
+    /// The key this account's session refreshes are kept under: its uuid, or its name when it has none. It matches
+    /// `launch::prepare::session_key` for the account's session.
+    pub fn key(&self) -> String {
+        match &self.uuid {
+            Some(uuid) if !uuid.is_empty() => uuid.clone(),
+            _ => self.username.clone(),
+        }
+    }
+
     /// Whether `other` is the same player: the same uuid when both carry one, and otherwise the same name.
     pub fn is_same_player(&self, other: &Self) -> bool {
         match (&self.uuid, &other.uuid) {
@@ -77,6 +86,54 @@ impl StoredAccount {
         match (self, other) {
             (StoredAccount::Microsoft(kept), StoredAccount::Microsoft(new)) => kept.is_same_player(new),
             (StoredAccount::Offline { username: kept }, StoredAccount::Offline { username: new }) => kept == new,
+            _ => false,
+        }
+    }
+}
+
+/// Names a kept account without its secrets, so an instance can say which account it plays as. A Microsoft account is
+/// named by its uuid, and by its name when it was kept before uuids were stored. The name also labels a pin whose account
+/// was signed out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AccountRef {
+    Microsoft {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uuid: Option<String>,
+        username: String,
+    },
+    Offline {
+        username: String,
+    },
+}
+
+impl AccountRef {
+    /// The reference to `account`.
+    pub fn of(account: &StoredAccount) -> Self {
+        match account {
+            StoredAccount::Microsoft(microsoft) => AccountRef::Microsoft {
+                uuid: microsoft.uuid.clone(),
+                username: microsoft.username.clone(),
+            },
+            StoredAccount::Offline { username } => AccountRef::Offline { username: username.clone() },
+        }
+    }
+
+    /// The name the account played under when it was picked.
+    pub fn username(&self) -> &str {
+        match self {
+            AccountRef::Microsoft { username, .. } | AccountRef::Offline { username } => username,
+        }
+    }
+
+    /// Whether `account` is the account this names: the same uuid when both carry one, and otherwise the same kind and name.
+    pub fn names(&self, account: &StoredAccount) -> bool {
+        match (self, account) {
+            (AccountRef::Microsoft { uuid, username }, StoredAccount::Microsoft(kept)) => match (uuid, &kept.uuid) {
+                (Some(uuid), Some(kept)) => uuid == kept,
+                _ => *username == kept.username,
+            },
+            (AccountRef::Offline { username }, StoredAccount::Offline { username: kept }) => username == kept,
             _ => false,
         }
     }
@@ -243,6 +300,11 @@ impl StoredCredentials {
     /// The index of the account `account` is, when it is still kept. An account that was removed has none.
     pub fn position(&self, account: &StoredAccount) -> Option<usize> {
         self.accounts.iter().position(|kept| kept.is(account))
+    }
+
+    /// The index of the account `reference` names, when it is still kept.
+    pub fn find(&self, reference: &AccountRef) -> Option<usize> {
+        self.accounts.iter().position(|account| reference.names(account))
     }
 
     /// Removes the Microsoft account named `username`, when it is kept. Returns whether one was removed.

@@ -46,6 +46,7 @@ mod scale;
 mod screenshot_actions;
 mod server_pack;
 mod servers;
+mod sessions;
 mod setup;
 mod shared_library;
 pub(crate) mod single_instance;
@@ -189,12 +190,15 @@ pub struct LodestoneLauncher {
     game_versions: Option<std::sync::Arc<crate::app::install::catalog::Releases>>,
     /// The download speed the Network tab shows, sampled once a second.
     speed: crate::app::pages::settings::network::speed::Meter,
-    /// The Microsoft account a restore at launch is signing in, so a failed restore drops it.
-    restoring: Option<String>,
+    /// The Microsoft account a restore at launch is signing in, by its session key and name, so a failed restore drops it.
+    restoring: Option<(String, String)>,
     /// Whether the sign-in page was opened to add an account, so a sign-in returns to Settings.
     adding_account: bool,
-    /// A switch to a Microsoft account is signing in again. Another switch waits for it, so the refresh token is spent once.
-    switching_account: bool,
+    /// A switch to a Microsoft account that waits for its refresh, by the account's session key. Another switch waits for it.
+    switching_to: Option<(String, crate::app::storage::StoredAccount)>,
+    /// The fresh sessions of the Microsoft accounts that are not selected, by session key, which pinned instances play on
+    /// (see `sessions.rs`).
+    sessions: HashMap<String, lodestone_minecraft_authentication::Session>,
     /// When the speed meter last sampled, which tells a pause from one second's gap.
     speed_at: Option<std::time::Instant>,
     /// The Skins page: the skin and cape the account wears, the skins to choose from, and the capes the account owns.
@@ -306,7 +310,8 @@ impl Default for LodestoneLauncher {
             speed: Default::default(),
             restoring: None,
             adding_account: false,
-            switching_account: false,
+            switching_to: None,
+            sessions: HashMap::new(),
             speed_at: None,
             skins: pages::skins::Skins::default(),
             pending_change: None,

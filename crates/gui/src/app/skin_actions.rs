@@ -249,9 +249,12 @@ impl LodestoneLauncher {
             SessionCheck::Fresh => self.send_profile_change(change),
             SessionCheck::SignInAgain => self.alerts.show(Alert::warn(lang::t("skins.sign_in_again"))).discard(),
             SessionCheck::Refresh(token) => {
-                // A refresh already under way takes this change among the ones waiting for it.
+                let Some(key) = self.primary_key() else {
+                    return Task::none();
+                };
+                // A refresh of the account already under way takes this change among the ones waiting for it.
                 self.waiting_change = Some(change);
-                self.start_session_refresh(token)
+                self.start_session_refresh(key, token)
             }
         }
     }

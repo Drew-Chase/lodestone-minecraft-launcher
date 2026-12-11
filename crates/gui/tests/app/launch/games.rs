@@ -160,7 +160,7 @@ fn stopping_a_run_that_is_not_there_changes_nothing() {
 #[test]
 fn a_launch_waiting_for_a_session_shows_as_preparing_until_it_is_stopped() {
     let mut games = Games::default();
-    games.wait_for_session("aether", 3, None);
+    games.wait_for_session("alex", "aether", 3, None);
     assert_eq!(games.status("aether"), LaunchStatus::Preparing(None));
     assert!(games.is_active("aether"), "a second press must not start the same launch");
     assert!(games.is_preparing_with("aether", 3));
@@ -173,19 +173,19 @@ fn a_launch_waiting_for_a_session_shows_as_preparing_until_it_is_stopped() {
 #[test]
 fn one_session_refresh_runs_at_a_time_and_its_waiters_come_back_with_it() {
     let mut games = Games::default();
-    games.wait_for_session("aether", 1, None);
-    assert!(games.start_refresh("token-a".to_string()));
-    games.wait_for_session("borealis", 2, None);
+    games.wait_for_session("alex", "aether", 1, None);
+    assert!(games.start_refresh("alex", "token-a".to_string()));
+    games.wait_for_session("alex", "borealis", 2, None);
     assert!(
-        !games.start_refresh("token-b".to_string()),
+        !games.start_refresh("alex", "token-b".to_string()),
         "a second launch shares the refresh in flight"
     );
 
-    let (token, waiting) = games.finish_refresh();
+    let (token, waiting) = games.finish_refresh("alex");
     assert_eq!(token.as_deref(), Some("token-a"));
     assert_eq!(waiting, vec![("aether".to_string(), 1, None), ("borealis".to_string(), 2, None)]);
     assert!(
-        games.start_refresh("token-c".to_string()),
+        games.start_refresh("alex", "token-c".to_string()),
         "the next refresh starts once this one has ended"
     );
 }
@@ -193,8 +193,13 @@ fn one_session_refresh_runs_at_a_time_and_its_waiters_come_back_with_it() {
 #[test]
 fn a_launch_waiting_for_a_session_keeps_the_world_it_quick_plays_into() {
     let mut games = Games::default();
-    games.wait_for_session("aether", 5, Some(crate::app::launch::prepare::QuickPlay::World("Aether Hub".to_string())));
-    let (_, waiting) = games.finish_refresh();
+    games.wait_for_session(
+        "alex",
+        "aether",
+        5,
+        Some(crate::app::launch::prepare::QuickPlay::World("Aether Hub".to_string())),
+    );
+    let (_, waiting) = games.finish_refresh("alex");
     assert_eq!(
         waiting,
         vec![(
@@ -208,7 +213,30 @@ fn a_launch_waiting_for_a_session_keeps_the_world_it_quick_plays_into() {
 #[test]
 fn ending_a_refresh_that_never_ran_hands_back_nothing() {
     let mut games = Games::default();
-    assert_eq!(games.finish_refresh(), (None, Vec::new()));
+    assert_eq!(games.finish_refresh("alex"), (None, Vec::new()));
+}
+
+#[test]
+fn each_account_refreshes_on_its_own_and_keeps_its_own_waiters() {
+    let mut games = Games::default();
+    games.wait_for_session("alex", "aether", 1, None);
+    assert!(games.start_refresh("alex", "token-a".to_string()));
+    games.wait_for_session("steve", "borealis", 2, None);
+    assert!(
+        games.start_refresh("steve", "token-s".to_string()),
+        "another account's refresh runs beside the first"
+    );
+    assert!(
+        !games.start_refresh("steve", "token-s".to_string()),
+        "but one account never spends its token twice"
+    );
+
+    let (token, waiting) = games.finish_refresh("steve");
+    assert_eq!(token.as_deref(), Some("token-s"));
+    assert_eq!(waiting, vec![("borealis".to_string(), 2, None)]);
+    let (token, waiting) = games.finish_refresh("alex");
+    assert_eq!(token.as_deref(), Some("token-a"));
+    assert_eq!(waiting, vec![("aether".to_string(), 1, None)]);
 }
 
 #[test]

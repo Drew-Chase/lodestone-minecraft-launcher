@@ -328,6 +328,16 @@ pub fn session_check(account: &Account, now: u64) -> SessionCheck {
     }
 }
 
+/// The key a Microsoft account's session refreshes are kept under: the player's uuid, or the name for a sign-in kept before
+/// uuids were stored. It matches `StoredMicrosoft::key` for the same account.
+pub fn session_key(session: &lodestone_minecraft_authentication::Session) -> String {
+    if session.profile.id.is_empty() {
+        session.profile.name.clone()
+    } else {
+        session.profile.id.clone()
+    }
+}
+
 /// The player the game starts as, for the account it was launched with.
 fn identity_for(account: &Account) -> Identity {
     match account {

@@ -104,8 +104,6 @@ pub enum LodestoneAppMessage {
     Updater(UpdaterMessage),
     /// One second has passed, so the Network tab takes a speed sample.
     SpeedTick,
-    /// A switch to another account, which signed in again, finished.
-    AccountSwitched(crate::app::storage::StoredAccount, Result<Session, String>),
     /// The account menu on the player's face: its toggle, its dismissal, a switch to an account, and the add.
     AccountMenu(AccountMenuMessage),
     /// The answer to the question whether to make the change to the profile that was asked for: a skin or a cape.
@@ -242,8 +240,9 @@ pub enum LodestoneAppMessage {
     Alert(AlertMessage),
     /// A game session message: a launch, a running game's output or exit, or a stop.
     Game(GameMessage),
-    /// A Microsoft session refresh finished, with the new session or the reason it failed.
-    SessionRefreshed(Result<Session, super::auth::RefreshError>),
+    /// The Microsoft session refresh of the account with this session key finished, with the new session or the reason it
+    /// failed.
+    SessionRefreshed(String, Result<Session, super::auth::RefreshError>),
     /// The performance overlay: its F3 toggle and its one-second refresh. See `perf`.
     Perf(perf::Message),
     /// Another launcher was started while this one runs. It asks this one to show its window.

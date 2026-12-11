@@ -11,6 +11,7 @@ use crate::app::appearance_cache;
 use crate::app::components::account_menu::{Entry as AccountEntry, Message as AccountMenuMessage};
 use crate::app::components::alert::Alert;
 use crate::app::lang;
+use crate::app::launch::prepare;
 use crate::app::pages::Page;
 use crate::app::pages::login::Message as LoginMessage;
 use crate::app::pages::skins::Appearance;
@@ -71,6 +72,8 @@ impl LodestoneLauncher {
                         Task::none()
                     }
                 };
+                self.retire_primary();
+                self.sessions.remove(&prepare::session_key(&session));
                 self.account = Some(Account::Microsoft { session });
                 self.login.update(LoginMessage::Reset);
                 // The sidebar's face and the Skins page's viewer come from the account's appearance.
@@ -129,6 +132,7 @@ impl LodestoneLauncher {
                 self.credentials
                     .add_and_make_primary(StoredAccount::Offline { username: username.clone() });
                 let save = self.save_credentials();
+                self.retire_primary();
                 self.account = Some(Account::Offline { username });
                 self.login.update(LoginMessage::Reset);
                 // The canonical Steve face — fetched from Mojang's own
@@ -143,6 +147,7 @@ impl LodestoneLauncher {
                 self.credentials
                     .add_and_make_primary(StoredAccount::Offline { username: username.clone() });
                 let save = self.save_credentials();
+                self.retire_primary();
                 self.account = Some(Account::Offline { username });
                 self.login.update(LoginMessage::Reset);
                 let destination = self.signed_in_destination();
@@ -202,9 +207,9 @@ impl LodestoneLauncher {
                 self.account = Some(Account::Microsoft {
                     session: stand_in_session(&microsoft),
                 });
-                self.restoring = Some(microsoft.username.clone());
+                self.restoring = Some((microsoft.key(), microsoft.username.clone()));
                 let cached = cached_appearance(microsoft.uuid.clone());
-                let refresh = self.start_session_refresh(microsoft.refresh_token);
+                let refresh = self.start_session_refresh(microsoft.key(), microsoft.refresh_token);
                 Task::batch([cached, refresh])
             }
         }
@@ -300,11 +305,20 @@ impl LodestoneLauncher {
         )
     }
 
-    /// Makes the account at `index` the one that plays. An offline profile takes over at once. A Microsoft account logs in
-    /// again with its refresh token first, and takes over once that succeeds. While such a login runs, another switch waits:
-    /// a refresh token is spent once, so two logins must never use it.
+    /// Makes the account at `index` the one that plays. An offline profile takes over at once. A Microsoft account takes
+    /// over on the fresh session kept for it, or else after its refresh succeeds. That refresh is the account's single
+    /// refresh, which pinned launches share, so its refresh token is spent once. While it runs, another switch waits.
     pub(super) fn switch_account(&mut self, index: usize) -> Task<LodestoneAppMessage> {
-        if self.credentials.primary_index() == Some(index) || self.switching_account {
+        if self.credentials.primary_index() == Some(index) {
+            return Task::none();
+        }
+        self.take_over(index)
+    }
+
+    /// Hands the launcher to the account at `index`, even when it is already marked as the default, as it is once the
+    /// account that played was signed out. See [`Self::switch_account`].
+    fn take_over(&mut self, index: usize) -> Task<LodestoneAppMessage> {
+        if self.switching_to.is_some() {
             return Task::none();
         }
         let Some(account) = self.credentials.accounts.get(index).cloned() else {
@@ -314,33 +328,29 @@ impl LodestoneLauncher {
             StoredAccount::Offline { username } => {
                 info!("Switching to the offline profile {username}");
                 self.credentials.make_primary(index);
+                self.retire_primary();
                 self.account = Some(Account::Offline { username });
                 let save = self.save_credentials();
                 Task::batch([save, self.appearance_task()])
             }
             StoredAccount::Microsoft(microsoft) => {
+                let key = microsoft.key();
+                if let Some(session) = self.take_fresh_session(&key) {
+                    info!("Switching to {}", microsoft.username);
+                    return self.account_switched(StoredAccount::Microsoft(microsoft), Ok(session));
+                }
                 info!("Switching to {} (signing in again)", microsoft.username);
-                self.switching_account = true;
-                let auth = self.auth.clone();
-                // The result names the account by what it is, not by its place in the list, which can move while the login runs.
-                let account = StoredAccount::Microsoft(microsoft.clone());
-                Task::perform(
-                    async move {
-                        auth.login_with_refresh_token(&microsoft.refresh_token)
-                            .await
-                            .map_err(|error| error.to_string())
-                    },
-                    move |result| LodestoneAppMessage::AccountSwitched(account, result),
-                )
+                // The result names the account by what it is, not by its place in the list, which can move while it signs in.
+                self.switching_to = Some((key.clone(), StoredAccount::Microsoft(microsoft.clone())));
+                self.start_session_refresh(key, microsoft.refresh_token)
             }
         }
     }
 
-    /// The login a switch started finished. The account is found again by what it is, and when it is still kept, its
-    /// refresh token is the one the login produced, and it plays. An account signed out meanwhile takes nothing. A failed
+    /// The refresh a switch waited for finished. The account is found again by what it is, and when it is still kept, its
+    /// refresh token is the one the refresh produced, and it plays. An account signed out meanwhile takes nothing. A failed
     /// switch says so, and the account that played stays.
     pub(super) fn account_switched(&mut self, account: StoredAccount, result: Result<Session, String>) -> Task<LodestoneAppMessage> {
-        self.switching_account = false;
         let Some(index) = self.credentials.position(&account) else {
             info!(
                 "{} was signed out while it signed in again, so the new session is not kept",
@@ -356,6 +366,8 @@ impl LodestoneLauncher {
                 }
                 self.credentials.make_primary(index);
                 let save = self.save_credentials();
+                self.retire_primary();
+                self.sessions.remove(&prepare::session_key(&session));
                 self.account = Some(Account::Microsoft { session });
                 Task::batch([save, self.appearance_task()])
             }
@@ -377,6 +389,9 @@ impl LodestoneLauncher {
         };
         info!("Signed {} out", removed.username());
         self.forget_face(&removed);
+        if let StoredAccount::Microsoft(microsoft) = &removed {
+            self.sessions.remove(&microsoft.key());
+        }
         let save = self.save_credentials();
         if self.credentials.accounts.is_empty() {
             self.account = None;
@@ -388,7 +403,7 @@ impl LodestoneLauncher {
             return save;
         }
         let next = self.credentials.primary_index().unwrap_or(0);
-        Task::batch([save, self.switch_account(next)])
+        Task::batch([save, self.take_over(next)])
     }
 
     /// Saves the current credentials without blocking the UI thread. Writes
@@ -496,7 +511,7 @@ impl From<AuthError> for RefreshError {
 
 /// The session a saved Microsoft account plays on until its refresh lands. It carries the account's name, id and refresh
 /// token, and it expired long ago, so every launch or skin change refreshes it before it uses the token.
-fn stand_in_session(microsoft: &StoredMicrosoft) -> Session {
+pub(super) fn stand_in_session(microsoft: &StoredMicrosoft) -> Session {
     Session {
         minecraft_token: String::new(),
         expires_at: 0,

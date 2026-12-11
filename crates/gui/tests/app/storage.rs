@@ -199,3 +199,46 @@ fn a_different_player_who_takes_an_old_name_is_a_new_account() {
     credentials.add_and_make_primary(other);
     assert_eq!(credentials.accounts.len(), 2);
 }
+
+fn microsoft_with_uuid(username: &str, uuid: &str) -> StoredAccount {
+    StoredAccount::Microsoft(StoredMicrosoft {
+        refresh_token: "token".into(),
+        username: username.into(),
+        uuid: Some(uuid.into()),
+    })
+}
+
+#[test]
+fn an_account_reference_finds_its_account_by_uuid_through_a_rename() {
+    let mut credentials = StoredCredentials::default();
+    credentials.add_and_make_primary(offline("Steve"));
+    credentials.add_and_make_primary(microsoft_with_uuid("Alex", "abc123"));
+    let pin = AccountRef::of(&credentials.accounts[1]);
+    // The player renames: the uuid still finds the account.
+    credentials.replace_refresh_token("abc123", "Alexandra", "token-2".into());
+    assert_eq!(credentials.find(&pin), Some(1));
+    assert_eq!(pin.username(), "Alex", "the pin keeps the name it was made with, for its label");
+}
+
+#[test]
+fn an_account_reference_tells_offline_and_microsoft_apart_and_misses_a_signed_out_account() {
+    let mut credentials = StoredCredentials::default();
+    credentials.add_and_make_primary(offline("Alex"));
+    credentials.add_and_make_primary(microsoft("Alex", "token"));
+    let offline_pin = AccountRef::Offline { username: "Alex".into() };
+    let microsoft_pin = AccountRef::of(&credentials.accounts[1]);
+    assert_eq!(credentials.find(&offline_pin), Some(0));
+    assert_eq!(credentials.find(&microsoft_pin), Some(1));
+    credentials.remove(0);
+    assert_eq!(credentials.find(&offline_pin), None);
+}
+
+#[test]
+fn replacing_a_refresh_token_leaves_the_selected_account_selected() {
+    let mut credentials = StoredCredentials::default();
+    credentials.add_and_make_primary(microsoft_with_uuid("Alex", "aaa"));
+    credentials.add_and_make_primary(microsoft_with_uuid("Steve", "bbb"));
+    assert_eq!(credentials.primary_index(), Some(1));
+    assert!(credentials.replace_refresh_token("aaa", "Alex", "fresh".into()));
+    assert_eq!(credentials.primary_index(), Some(1), "a pinned account's refresh must not select it");
+}
