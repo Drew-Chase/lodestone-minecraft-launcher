@@ -178,7 +178,9 @@ impl LodestoneLauncher {
             self.router.replace(page);
             return Task::none();
         }
-        Task::batch([self.start_primary(), self.enter_launcher()])
+        // The other accounts' faces load once the account that plays is known, so its own face is not loaded twice.
+        let primary = self.start_primary();
+        Task::batch([primary, self.kept_faces_task(), self.enter_launcher()])
     }
 
     /// Makes the account that plays by default the signed-in one, without moving to another page. An offline profile plays as
@@ -232,6 +234,9 @@ impl LodestoneLauncher {
         } else {
             Task::none()
         };
+        if let Some(uuid) = self.playing_uuid() {
+            self.account_faces.remove(&uuid);
+        }
         self.account = None;
         self.face = None;
         // Another account is still kept, so the launcher plays with it, and the sign-in page stays closed.
@@ -277,6 +282,7 @@ impl LodestoneLauncher {
             Some(Account::Microsoft { session }) => Some(session.profile.clone()),
             Some(Account::Offline { .. }) | None => None,
         };
+        let uuid = profile.as_ref().map(|profile| profile.id.clone());
         Task::perform(
             async move {
                 let appearance = fetch_appearance(&auth, profile.as_ref()).await?;
@@ -290,7 +296,7 @@ impl LodestoneLauncher {
                 }
                 Ok(appearance)
             },
-            LodestoneAppMessage::AppearanceReady,
+            move |result| LodestoneAppMessage::AppearanceReady(uuid.clone(), result),
         )
     }
 
@@ -370,6 +376,7 @@ impl LodestoneLauncher {
             return Task::none();
         };
         info!("Signed {} out", removed.username());
+        self.forget_face(&removed);
         let save = self.save_credentials();
         if self.credentials.accounts.is_empty() {
             self.account = None;
@@ -452,23 +459,19 @@ impl LodestoneLauncher {
         }
     }
 
-    /// The accounts the account menu lists, in the order the Accounts tab shows them. Only the account that plays has
-    /// the face the sidebar loaded.
+    /// The accounts the account menu lists, in the order the Accounts tab shows them. Every Microsoft account shows its
+    /// face once it is loaded.
     pub(super) fn account_menu_entries(&self) -> Vec<AccountEntry> {
         let playing = self.credentials.primary_index();
         self.credentials
             .accounts
             .iter()
             .enumerate()
-            .map(|(index, account)| {
-                let is_playing = playing == Some(index);
-                let microsoft = matches!(account, StoredAccount::Microsoft(_));
-                AccountEntry {
-                    username: account.username().to_owned(),
-                    microsoft,
-                    playing: is_playing,
-                    face: if is_playing && microsoft { self.face.clone() } else { None },
-                }
+            .map(|(index, account)| AccountEntry {
+                username: account.username().to_owned(),
+                microsoft: matches!(account, StoredAccount::Microsoft(_)),
+                playing: playing == Some(index),
+                face: self.face_of(account),
             })
             .collect()
     }

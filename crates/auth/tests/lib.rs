@@ -124,3 +124,29 @@ fn session_expiry_takes_the_earlier_lifetime() {
     assert!(expiry >= before + 3_600, "at least the microsoft lifetime");
     assert!(expiry < before + 86_400, "never longer than the shorter lifetime");
 }
+
+#[test]
+fn sessionserver_textures_read_the_skin_model_and_cape() {
+    let decoded = r#"{
+        "timestamp": 1700000000000,
+        "profileId": "b4beefcafe1234567890abcdef123456",
+        "textures": {
+            "SKIN": { "url": "https://textures.minecraft.net/texture/skin", "metadata": { "model": "slim" } },
+            "CAPE": { "url": "https://textures.minecraft.net/texture/cape" }
+        }
+    }"#;
+    let textures = profile::parse_textures(decoded).expect("recorded payload parses");
+    assert_eq!(textures.skin_url.as_deref(), Some("https://textures.minecraft.net/texture/skin"));
+    assert!(textures.slim);
+    assert_eq!(textures.cape_url.as_deref(), Some("https://textures.minecraft.net/texture/cape"));
+}
+
+#[test]
+fn sessionserver_textures_without_a_skin_or_model_are_classic_and_bare() {
+    let classic = profile::parse_textures(r#"{ "textures": { "SKIN": { "url": "https://t/skin" } } }"#).expect("parses");
+    assert_eq!(classic.skin_url.as_deref(), Some("https://t/skin"));
+    assert!(!classic.slim, "no metadata means the classic model");
+    assert_eq!(classic.cape_url, None);
+    let bare = profile::parse_textures(r#"{ "textures": {} }"#).expect("parses");
+    assert_eq!(bare.skin_url, None, "a default skin has no texture entry");
+}

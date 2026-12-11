@@ -2,6 +2,8 @@
 //! Microsoft account each act at once, because each is a sign-in the root carries out. The skin and the cape an account
 //! wears are on the Skins page.
 
+use std::collections::HashMap;
+
 use aurora_leaf::Icon;
 use iced::widget::{Space, column, container, image, row, text};
 use iced::{Background, Border, Element, Fill, Padding, alignment};
@@ -32,17 +34,15 @@ pub enum AccountAction {
     Add,
 }
 
-/// The Accounts tab: the signed-in list, and a way to the Skins page. `face` is the face of the account that plays.
-pub fn view<'a>(credentials: &'a StoredCredentials, face: Option<&'a image::Handle>) -> Element<'a, Message> {
+/// The Accounts tab: the signed-in list, and a way to the Skins page. `faces` holds each Microsoft account's face by uuid.
+pub fn view<'a>(credentials: &'a StoredCredentials, faces: &'a HashMap<String, image::Handle>) -> Element<'a, Message> {
     let playing = credentials.primary_index();
     let rows = credentials.accounts.iter().enumerate().map(|(index, account)| {
-        let is_playing = playing == Some(index);
-        let face = if is_playing && matches!(account, StoredAccount::Microsoft(_)) {
-            face
-        } else {
-            None
+        let face = match account {
+            StoredAccount::Microsoft(microsoft) => microsoft.uuid.as_ref().and_then(|uuid| faces.get(uuid)),
+            StoredAccount::Offline { .. } => None,
         };
-        account_row(index, account, is_playing, face)
+        account_row(index, account, playing == Some(index), face)
     });
     let add = TextButton::labeled_icon(Icon::lucide().plus(), lang::t("settings.accounts.add_microsoft"), Variant::Ghost)
         .width(Fill)

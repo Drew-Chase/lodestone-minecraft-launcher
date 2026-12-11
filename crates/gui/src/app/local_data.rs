@@ -52,6 +52,7 @@ impl LodestoneLauncher {
         self.credentials = StoredCredentials::default();
         self.account = None;
         self.face = None;
+        self.account_faces.clear();
         self.skins = crate::app::pages::skins::Skins::default();
         self.pending_change = None;
         self.waiting_change = None;

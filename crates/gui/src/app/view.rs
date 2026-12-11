@@ -440,7 +440,7 @@ impl LodestoneLauncher {
                     self.auth_status.as_ref().map(Result::is_ok),
                     &self.speed,
                     &self.credentials,
-                    self.face.as_ref(),
+                    &self.account_faces,
                     self.updater.installs(),
                     self.window_size,
                 )

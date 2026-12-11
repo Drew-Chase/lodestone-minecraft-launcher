@@ -9,8 +9,8 @@ use lodestone_minecraft_authentication::{Cape, Profile};
 use tracing::{info, warn};
 
 use super::{Account, LodestoneAppMessage, LodestoneLauncher};
+use crate::app::account_faces;
 use crate::app::components::alert::Alert;
-use crate::app::face;
 use crate::app::lang;
 use crate::app::launch::prepare::{self, SessionCheck};
 use crate::app::pages::instance::files::move_to_trash;
@@ -112,11 +112,13 @@ impl LodestoneLauncher {
     }
 
     /// Shows the account's appearance: its skin for the sidebar's face and the Skins page's viewer, and its cape. The skin
-    /// previews are drawn again, since they wear the cape.
-    pub(super) fn apply_appearance(&mut self, appearance: Appearance) -> Task<LodestoneAppMessage> {
-        self.face = face::face_from_skin_png(&appearance.skin_png)
-            .and_then(|helm| face::expanded_avatar(&helm))
-            .map(|expanded| iced::widget::image::Handle::from_rgba(face::AVATAR_SIZE as u32, face::AVATAR_SIZE as u32, expanded));
+    /// previews are drawn again, since they wear the cape. `uuid` names the Microsoft account the appearance belongs to,
+    /// whose face the account lists then show too.
+    pub(super) fn apply_appearance(&mut self, appearance: Appearance, uuid: Option<String>) -> Task<LodestoneAppMessage> {
+        self.face = account_faces::avatar_rgba(&appearance.skin_png).map(account_faces::avatar_handle);
+        if let (Some(uuid), Some(face)) = (uuid.filter(|uuid| !uuid.is_empty()), &self.face) {
+            self.account_faces.insert(uuid, face.clone());
+        }
         self.skins.set_appearance(appearance);
         self.previews_task()
     }

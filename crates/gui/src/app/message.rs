@@ -227,8 +227,12 @@ pub enum LodestoneAppMessage {
         group: NavGroup,
         index: usize,
     },
-    /// The account's skin and cape finished loading, for the sidebar's face and the Skins page's viewer.
-    AppearanceReady(Result<Appearance, String>),
+    /// The account's skin and cape finished loading, for the sidebar's face and the Skins page's viewer. The uuid names
+    /// the Microsoft account it belongs to.
+    AppearanceReady(Option<String>, Result<Appearance, String>),
+    /// The face of a kept Microsoft account that does not play, by uuid, as expanded avatar RGBA. `None` when it could not be
+    /// read.
+    AccountFace(String, Option<Vec<u8>>),
     /// The appearance kept on disk for the account restored at boot, read before its sign-in lands. It shows only while no
     /// fetched appearance has.
     CachedAppearance(Option<Appearance>),

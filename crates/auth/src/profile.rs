@@ -65,3 +65,57 @@ impl ProfileResponse {
         }
     }
 }
+
+/// The textures a player shows everyone, as the sessionserver reports them. No sign-in is needed to read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicTextures {
+    /// The skin's texture URL. `None` when the player wears the default skin.
+    pub skin_url: Option<String>,
+    /// Whether the skin uses the slim (3-pixel arm) model.
+    pub slim: bool,
+    /// The texture URL of the cape the player wears, when they wear one.
+    pub cape_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TexturesPayload {
+    #[serde(default)]
+    textures: Textures,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Textures {
+    #[serde(rename = "SKIN")]
+    skin: Option<Texture>,
+    #[serde(rename = "CAPE")]
+    cape: Option<Texture>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Texture {
+    url: String,
+    #[serde(default)]
+    metadata: Option<TextureMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TextureMetadata {
+    #[serde(default)]
+    model: String,
+}
+
+/// Reads the decoded `textures` property of a sessionserver profile.
+pub(crate) fn parse_textures(decoded: &str) -> Result<PublicTextures, serde_json::Error> {
+    let payload: TexturesPayload = serde_json::from_str(decoded)?;
+    let slim = payload
+        .textures
+        .skin
+        .as_ref()
+        .and_then(|skin| skin.metadata.as_ref())
+        .is_some_and(|metadata| metadata.model == "slim");
+    Ok(PublicTextures {
+        skin_url: payload.textures.skin.map(|skin| skin.url),
+        slim,
+        cape_url: payload.textures.cape.map(|cape| cape.url),
+    })
+}

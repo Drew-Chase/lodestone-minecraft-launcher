@@ -45,7 +45,7 @@ pub struct Entry {
     pub username: String,
     pub microsoft: bool,
     pub playing: bool,
-    /// The account's face, when it is loaded. Only the account that plays has one.
+    /// The account's face, when it is loaded. Only Microsoft accounts have one.
     pub face: Option<Handle>,
 }
 

@@ -64,6 +64,7 @@ use minecraft_msa_auth::MinecraftAuthorizationFlow;
 use oauth2::{AuthUrl, ClientId, DeviceAuthorizationUrl, Scope, TokenResponse, TokenUrl};
 
 pub use error::AuthError;
+pub use profile::PublicTextures;
 pub use session::{Cape, DeviceCodeStart, Profile, Session};
 
 use crate::http::Oauth2HttpClient;
@@ -319,7 +320,17 @@ impl Authentication {
             &raw_uuid[16..20],
             &raw_uuid[20..32]
         );
-        let session_url = format!("{}/{}", endpoints::SESSIONSERVER_URL, dashed_uuid);
+        let skin_url = self.public_textures(&dashed_uuid).await?.skin_url.ok_or(AuthError::UnexpectedResponse {
+            url: format!("{}/{}", endpoints::SESSIONSERVER_URL, dashed_uuid),
+            status: 200,
+        })?;
+        self.fetch_skin(&skin_url).await
+    }
+
+    /// The skin and cape the player `uuid` shows everyone, read from Mojang's sessionserver. It needs no sign-in, so it
+    /// spends no refresh token. `uuid` may be written with or without dashes.
+    pub async fn public_textures(&self, uuid: &str) -> Result<PublicTextures, AuthError> {
+        let session_url = format!("{}/{}", endpoints::SESSIONSERVER_URL, uuid);
         let session: serde_json::Value = self.get_json(&session_url).await?;
         let textures_b64 = session
             .pointer("/properties/0/value")
@@ -329,19 +340,7 @@ impl Authentication {
                 status: 200,
             })?;
         let decoded = base64_engine(textures_b64)?;
-        let skin_url = serde_json::from_str::<serde_json::Value>(&decoded)
-            .map_err(|source| AuthError::Json {
-                url: session_url.clone(),
-                source,
-            })?
-            .pointer("/textures/SKIN/url")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(AuthError::UnexpectedResponse {
-                url: session_url.clone(),
-                status: 200,
-            })?
-            .to_string();
-        self.fetch_skin(&skin_url).await
+        profile::parse_textures(&decoded).map_err(|source| AuthError::Json { url: session_url, source })
     }
 
     /// GETs a URL and parses the body as JSON (helper for the Mojang

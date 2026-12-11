@@ -14,6 +14,7 @@ mod nav;
 pub mod network;
 mod privacy;
 
+use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path};
 
 use aurora_leaf::Icon;
@@ -409,7 +410,7 @@ impl Settings {
         connected: Option<bool>,
         meter: &'a Meter,
         accounts: &'a StoredCredentials,
-        face: Option<&'a image::Handle>,
+        faces: &'a HashMap<String, image::Handle>,
         can_update: bool,
         window: Size,
     ) -> Element<'a, Message> {
@@ -427,7 +428,7 @@ impl Settings {
                 Tab::General,
                 general::view(shown, &self.resolution, self.draft.current(), &self.paths, can_update),
             ),
-            block(Tab::Accounts, accounts::view(accounts, face)),
+            block(Tab::Accounts, accounts::view(accounts, faces)),
             block(Tab::JavaMemory, java_memory::view(shown, &self.jvm, &self.runtimes)),
             block(Tab::Appearance, appearance::view(self.draft.current(), &self.custom_hex)),
             block(Tab::Network, network::view(self.draft.current(), meter, connected)),

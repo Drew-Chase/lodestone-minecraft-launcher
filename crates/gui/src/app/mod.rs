@@ -1,3 +1,4 @@
+mod account_faces;
 mod activity;
 mod appearance_cache;
 mod auth;
@@ -211,6 +212,9 @@ pub struct LodestoneLauncher {
     /// for Microsoft accounts, the vanilla Steve for offline/demo. `None`
     /// renders the username-initial fallback.
     face: Option<image::Handle>,
+    /// The face of each kept Microsoft account, by uuid, for the account lists (see `account_faces.rs`). The playing
+    /// account's is there too once its appearance loads.
+    account_faces: HashMap<String, image::Handle>,
     /// Whether the account menu on the player's face is open.
     account_menu_open: bool,
     /// The last auth-services probe: `Ok` reached it (with delay + region),
@@ -310,6 +314,7 @@ impl Default for LodestoneLauncher {
             auth: Authentication::new(AZURE_CLIENT_ID),
             auth_generation: 0,
             face: None,
+            account_faces: HashMap::new(),
             account_menu_open: false,
             probe_step: 0,
             auth_status: None,

@@ -472,10 +472,14 @@ impl LodestoneLauncher {
                 debug!("Sidebar nav item {group:?}#{index} has no page yet");
                 Task::none()
             }
-            LodestoneAppMessage::AppearanceReady(Ok(appearance)) => self.apply_appearance(appearance),
-            LodestoneAppMessage::CachedAppearance(Some(appearance)) if self.face.is_none() => self.apply_appearance(appearance),
+            LodestoneAppMessage::AppearanceReady(uuid, Ok(appearance)) => self.apply_appearance(appearance, uuid),
+            LodestoneAppMessage::CachedAppearance(Some(appearance)) if self.face.is_none() => {
+                let uuid = self.playing_uuid();
+                self.apply_appearance(appearance, uuid)
+            }
+            LodestoneAppMessage::AccountFace(uuid, face) => self.account_face_loaded(uuid, face),
             LodestoneAppMessage::CachedAppearance(_) => Task::none(),
-            LodestoneAppMessage::AppearanceReady(Err(error)) => {
+            LodestoneAppMessage::AppearanceReady(_, Err(error)) => {
                 warn!("Player appearance unavailable: {error}");
                 self.face = None;
                 Task::none()
