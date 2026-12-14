@@ -210,7 +210,7 @@ final class SyncRouteTest extends DatabaseTestCase
         self::assertSame(['status' => 'open', 'file_count' => 3, 'total_bytes' => 17], $session->fetch());
     }
 
-    public function test_an_editor_may_begin_an_upload_a_viewer_may_not_and_a_stranger_is_not_found(): void
+    public function test_only_the_owner_may_begin_an_upload_and_a_stranger_is_not_found(): void
     {
         $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
         $editor = $this->member('grace@example.test', 'Grace', true, 'solo');
@@ -223,24 +223,49 @@ final class SyncRouteTest extends DatabaseTestCase
         $files = [$this->file('a.txt', 'a', 1)];
         $this->blob($this->digest('a'), 1);
 
-        $this->assertSame(201, $this->beginUpload($instance, $editor, $files)->getStatusCode());
+        $this->assertSame(201, $this->beginUpload($instance, $owner, $files)->getStatusCode());
+        $this->assertError($this->beginUpload($instance, $editor, $files), 403, 'forbidden');
         $this->assertError($this->beginUpload($instance, $viewer, $files), 403, 'forbidden');
         $this->assertError($this->beginUpload($instance, $stranger, $files), 404, 'not_found');
     }
 
-    public function test_an_upload_needs_a_verified_email_and_the_uploaders_plan(): void
+    public function test_an_editors_version_session_cannot_be_committed(): void
     {
         $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
+        $editor = $this->member('grace@example.test', 'Grace', true, 'solo');
         $instance = $this->instance($owner);
-        $unverifiedEditor = $this->member('grace@example.test', 'Grace', false, 'solo');
-        $freeEditor = $this->member('linus@example.test', 'Linus', true, null);
-        $this->share($instance, $unverifiedEditor, 'editor');
-        $this->share($instance, $freeEditor, 'editor');
+        $this->share($instance, $editor, 'editor');
+        $this->push($instance, $owner, [$this->file('a.txt', 'a', 5)]);
+
+        // A version session an editor opened before editors lost direct upload.
+        $upload = str_repeat('e', 32);
+        $this->pdo()->prepare(
+            "INSERT INTO upload_sessions
+                (id, instance_id, user_id, manifest, file_count, total_bytes, status, purpose, details, expires_at)
+             VALUES (?, ?, ?, ?, 1, 5, 'open', 'version', ?, DATE_ADD(NOW(6), INTERVAL 1 HOUR))"
+        )->execute([
+            $upload,
+            $instance,
+            $editor,
+            json_encode([$this->file('a.txt', 'a', 5)], JSON_THROW_ON_ERROR),
+            json_encode(self::GAME, JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->assertError($this->commit($instance, $upload, $editor), 403, 'forbidden');
+        self::assertSame(1, (int) $this->pdo()->query('SELECT COUNT(*) FROM instance_versions')->fetchColumn());
+    }
+
+    public function test_an_upload_needs_a_verified_email_and_the_uploaders_plan(): void
+    {
+        $unverified = $this->member('grace@example.test', 'Grace', false, 'solo');
+        $free = $this->member('linus@example.test', 'Linus', true, null);
+        $unverifiedInstance = $this->instance($unverified);
+        $freeInstance = $this->instance($free);
 
         $files = [$this->file('a.txt', 'a', 1)];
 
-        $this->assertError($this->beginUpload($instance, $unverifiedEditor, $files), 403, 'email_not_verified');
-        $this->assertError($this->beginUpload($instance, $freeEditor, $files), 403, 'plan_required');
+        $this->assertError($this->beginUpload($unverifiedInstance, $unverified, $files), 403, 'email_not_verified');
+        $this->assertError($this->beginUpload($freeInstance, $free, $files), 403, 'plan_required');
     }
 
     public function test_a_manifest_that_breaks_a_rule_is_invalid_manifest(): void

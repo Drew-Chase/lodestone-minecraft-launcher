@@ -96,7 +96,7 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `invalid_manifest` | 400 | A file list breaks a rule, the body is not JSON, or the body is larger than 64 MiB. |
 | `invalid_access` | 400 | A share's access is not `viewer` or `editor`. |
 | `invalid_share` | 400 | The share targets the caller. |
-| `forbidden` | 403 | The caller's role does not allow the action. A viewer may not upload, commit or propose; only the owner may share, delete or merge; only a request's author may update it, and only its author or the owner may close or reopen it. |
+| `forbidden` | 403 | The caller's role does not allow the action. Only the owner may upload or commit a version, share, delete or merge; a viewer may not propose; only a request's author may update it, and only its author or the owner may close or reopen it. |
 | `plan_required` | 403 | The account's plan includes no storage. |
 | `sharing_not_allowed` | 403 | The owner's plan does not allow sharing. |
 | `storage_unavailable` | 503 | An R2 setting is missing, or the store cannot be reached. |
@@ -395,7 +395,7 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | POST | `/api/instances/{id}/change-requests/{requestId}/reopen` | 200 `{"change_request"}`, the author or the owner (an editor or the owner) |
 | POST | `/api/instances/{id}/change-requests/{requestId}/merge` | 201 `{"version", "change_request"}`, owner only |
 
-Roles: the owner has every right. An editor may upload, and those bytes count against the owner's allowance. A viewer may read. Any other account gets `404 not_found`, so the instance is not revealed.
+Roles: the owner has every right, and is the only one who writes the main line (upload begin and a version commit) and merges. An editor proposes changes through change requests, whose bytes count against the owner's allowance while they are open. A viewer may read and comment. Any other account gets `404 not_found`, so the instance is not revealed.
 
 Manifest: `files` is a list of 1 to 50,000 entries `{path, sha256, size, mtime_ms}`.
 - A path is 1 to 512 bytes of valid UTF-8 with no control characters. It has no leading slash, no backslash, no drive letter, and no empty, `.` or `..` segment.

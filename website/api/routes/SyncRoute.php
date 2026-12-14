@@ -10,7 +10,6 @@ use app\Http\BearerAuth;
 use app\Http\Body;
 use app\Http\Json;
 use app\Storage\BlobStores;
-use app\Sync\Access;
 use app\Sync\GameVersion;
 use app\Sync\Instances;
 use app\Sync\Manifest;
@@ -103,9 +102,7 @@ final class SyncRoute
         $userId = SyncGuard::account($request);
         $instanceId = SyncGuard::id($args);
 
-        if (SyncGuard::role($userId, $instanceId) !== Access::OWNER) {
-            throw new AuthException('forbidden', 403);
-        }
+        SyncGuard::owner($userId, $instanceId);
 
         Instances::delete($instanceId);
 
@@ -117,7 +114,8 @@ final class SyncRoute
     {
         $userId = SyncGuard::account($request, verified: true);
         $instanceId = SyncGuard::id($args);
-        SyncGuard::writer($userId, $instanceId);
+        // Only the owner writes the main line. Editors propose through change requests.
+        SyncGuard::owner($userId, $instanceId);
         SyncGuard::assertPlan($userId);
 
         $store = BlobStores::current();

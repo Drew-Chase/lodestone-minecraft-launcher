@@ -148,9 +148,7 @@ final class ChangeRequestRoute
     {
         $userId = SyncGuard::account($request, verified: true);
         $instanceId = SyncGuard::id($args);
-        if (SyncGuard::role($userId, $instanceId) !== Access::OWNER) {
-            throw new AuthException('forbidden', 403);
-        }
+        SyncGuard::owner($userId, $instanceId);
         $requestId = SyncGuard::id($args, 'requestId');
 
         return Json::respond($response, RequestMerge::merge($instanceId, $requestId, $userId), 201);

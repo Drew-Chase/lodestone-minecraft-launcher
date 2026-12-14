@@ -67,6 +67,18 @@ final class SyncGuard
         return $role;
     }
 
+    /**
+     * Checks that the user owns the instance: only the owner writes the main line, merges, shares and deletes.
+     *
+     * @throws AuthException not_found (404), or forbidden (403) for an editor or viewer
+     */
+    public static function owner(int $userId, int $instanceId): void
+    {
+        if (self::role($userId, $instanceId) !== Access::OWNER) {
+            throw new AuthException('forbidden', 403);
+        }
+    }
+
     /** @throws AuthException plan_required (403) when the user's plan has no storage */
     public static function assertPlan(int $userId): void
     {

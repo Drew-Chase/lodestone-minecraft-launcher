@@ -136,7 +136,8 @@ final class Uploads
      *
      * @return array<string, mixed>
      * @throws AuthException not_found (404), upload_expired (410), upload_committed (409), quota_exceeded (409),
-     *                       invalid_manifest (400), and for requests forbidden (403), request_closed or request_merged (409)
+     *                       invalid_manifest (400), forbidden (403) for a version session whose committer is not the owner,
+     *                       and for requests forbidden (403), request_closed or request_merged (409)
      */
     public static function commit(int $userId, int $instanceId, string $uploadId, BlobStore $store): array
     {
@@ -246,6 +247,12 @@ final class Uploads
         /** @var array<string, mixed> $details */
         $details = json_decode((string) ($session['details'] ?? '{}'), true, 512, JSON_THROW_ON_ERROR) ?? [];
         $purpose = (string) $session['purpose'];
+
+        // Only the owner writes the main line. Checked under the lock, so a version session an editor opened before this
+        // rule, or before losing ownership, cannot land.
+        if ($purpose === self::PURPOSE_VERSION && $ownerId !== $userId) {
+            throw new AuthException('forbidden', 403);
+        }
 
         $result = match ($purpose) {
             self::PURPOSE_REQUEST => ['change_request_id' => ChangeRequests::open($pdo, $instanceId, $userId, $details, $files)],
