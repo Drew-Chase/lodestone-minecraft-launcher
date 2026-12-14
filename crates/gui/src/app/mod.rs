@@ -5,6 +5,7 @@ mod auth;
 mod boot;
 mod cache;
 mod clipboard;
+mod cloud;
 pub mod components;
 mod coop_sync;
 mod data_folder;
