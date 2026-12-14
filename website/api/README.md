@@ -117,7 +117,9 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `invalid_status` | 400 | The change request list was asked for a status other than `open`, `closed`, `merged` or `all`. |
 | `request_closed` | 409 | The change request is closed, so it cannot be updated or merged. Reopen it first. |
 | `request_merged` | 409 | The change request is merged and can no longer change. |
-| `stale_base` | 409 | The request was made on a version that is no longer the latest. Only fast-forward merges exist for now. |
+| `stale_base` | 409 | The version the request was made on no longer exists, so it cannot be merged against. Update the request. |
+| `merge_conflict` | 409 | A merge found paths, or the game, changed differently on both sides. The body lists the paths in `paths` and sets `game`. |
+| `invalid_resolution` | 400 | A merge's `resolve` is not `{"files": {path: "head"\|"request"}, "game": "head"\|"request"}`. |
 | `internal_error` | 500 | Unexpected failure. Details go to the server log only. |
 
 ## Endpoints
@@ -394,7 +396,7 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | POST | `/api/instances/{id}/change-requests/{requestId}/comments` | 201 `{"comment"}`; body `{"body"}`, any role |
 | POST | `/api/instances/{id}/change-requests/{requestId}/close` | 200 `{"change_request"}`, the author or the owner |
 | POST | `/api/instances/{id}/change-requests/{requestId}/reopen` | 200 `{"change_request"}`, the author or the owner (an editor or the owner) |
-| POST | `/api/instances/{id}/change-requests/{requestId}/merge` | 201 `{"version", "change_request"}`, owner only |
+| POST | `/api/instances/{id}/change-requests/{requestId}/merge` | 201 `{"version", "change_request"}`, or 409 `merge_conflict` with `"paths"` and `"game"`; optional body `{"resolve": {"files": {path: "head"\|"request"}, "game": "head"\|"request"}}`; owner only |
 
 Roles: the owner has every right, and is the only one who writes the main line (upload begin and a version commit) and merges. An editor proposes changes through change requests, whose bytes count against the owner's allowance while they are open. A viewer may read and comment. Any other account gets `404 not_found`, so the instance is not revealed.
 
@@ -426,7 +428,7 @@ Change requests: an owner or editor proposes a full snapshot of the instance, ma
 - A request object is `{"id", "title", "description", "status", "author": {"username"}, "base_version_id", "minecraft_version", "loader", "loader_version", "file_count", "total_bytes", "merged_version_id", "created_at", "updated_at", "closed_at", "merged_at"}`. `status` is `open`, `closed` or `merged`.
 - The detail lists the request's files with presigned GETs, like a version. `diff.base` is what the request changes against its base, and `diff.head` against the current latest version, or null while the base is still the latest (`"stale": false`). Each side lists `added`, `changed` and `removed`, each a path-sorted list of `{path, sha256, size}`. Comments are `{"id", "author": {"username"}, "body", "created_at", "updated_at"}`, oldest first.
 - Every role may read and comment. Only the author may send a new proposal, and only while the request is open. The author or the owner may close or reopen; reopening needs an editor's or owner's role. Closing a closed request, or reopening an open one, changes nothing. A merged request stays merged.
-- Merging is the owner's. A request whose base is still the latest version merges as a fast-forward: one new version with the request's files and game, `parent_version_id` the old latest, `source_request_id` the request and `message` its title. The merge locks the instance, then the owner, then the request, like a commit. A request made on an older version answers `409 stale_base` until the three-way merge is built.
+- Merging is the owner's. A request whose base is still the latest version merges as a fast-forward: one new version with the request's files and game, `parent_version_id` the old latest, `source_request_id` the request and `message` its title. The merge locks the instance, then the owner, then the request, like a commit. A request made on an older version merges file by file against its base, with no text merging. A path only one side changed takes that side's change (a removal included), and a path both sides changed the same way is kept once. A path both sides changed differently, or that one side removed and the other changed, is a conflict, and so is the game (Minecraft version, loader and loader version, merged as one unit) when both sides changed it differently. A conflict answers `409 {"error": "merge_conflict", "paths": [...], "game": bool}` and writes nothing, until the author updates the request or the owner sends `resolve`, keeping the head's or the request's side for each conflicting path and for the game. A resolution for a path with no conflict is ignored. A merge that would leave no files answers `merge_conflict` with no paths, since a version cannot be empty. If the base version no longer exists, the merge answers `409 stale_base`.
 - While a request is open its blobs count against the owner's allowance, and an upload by the owner of the same bytes reuses them. A closed request's blobs stop counting. Not built yet: removing a closed request's files after 14 days.
 
 Downloads: each file in a version gets a presigned GET valid for 900 seconds. The download saves under the file's name.

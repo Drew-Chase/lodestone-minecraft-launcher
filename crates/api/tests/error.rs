@@ -35,6 +35,7 @@ fn an_answer_reads_its_code_retry_after_and_missing_blobs() {
             code,
             retry_after,
             missing,
+            ..
         } => {
             assert_eq!(*status, 409);
             assert_eq!(code, &ErrorCode::UploadIncomplete);
@@ -43,6 +44,29 @@ fn an_answer_reads_its_code_retry_after_and_missing_blobs() {
         }
         other => panic!("expected an API error, got {other}"),
     }
+}
+
+#[test]
+fn a_merge_conflict_reads_its_paths_and_game() {
+    let error = Error::from_answer(
+        409,
+        &HeaderMap::new(),
+        br#"{"error": "merge_conflict", "paths": ["config/a.toml", "mods/b.jar"], "game": true}"#,
+    );
+    match &error {
+        Error::Api {
+            code, paths, game, missing, ..
+        } => {
+            assert_eq!(code, &ErrorCode::MergeConflict);
+            assert_eq!(paths, &["config/a.toml".to_string(), "mods/b.jar".to_string()]);
+            assert!(*game);
+            assert!(missing.is_empty());
+        }
+        other => panic!("expected an API error, got {other}"),
+    }
+
+    let error = Error::from_answer(409, &HeaderMap::new(), br#"{"error": "upload_incomplete", "missing": []}"#);
+    assert!(matches!(&error, Error::Api { paths, game: false, .. } if paths.is_empty()));
 }
 
 #[test]

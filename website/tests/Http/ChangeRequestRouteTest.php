@@ -245,10 +245,110 @@ final class ChangeRequestRouteTest extends DatabaseTestCase
         $this->assertError($this->call('POST', $this->path($request, 'reopen'), as: $this->owner), 409, 'request_merged');
     }
 
-    public function test_a_request_on_an_older_version_is_a_stale_base(): void
+    public function test_a_request_on_an_older_version_merges_its_changes_over_the_head(): void
+    {
+        // The base holds mods/a.jar (a) and config/b.toml (b).
+        $request = $this->body($this->propose($this->editor, 'Add shaders', [
+            $this->file('mods/a.jar', 'a', 10),
+            $this->file('config/b.toml', 'b', 20),
+            $this->file('shaderpacks/c.zip', 'c', 30),
+        ]))['change_request'];
+        $head = $this->pushVersion($this->instance, $this->owner, [
+            $this->file('mods/a.jar', 'a', 10),
+            $this->file('config/b.toml', 'b2', 21),
+        ]);
+
+        $merged = $this->call('POST', $this->path($request, 'merge'), as: $this->owner);
+        $this->assertSame(201, $merged->getStatusCode(), (string) $merged->getBody());
+        $version = $this->body($merged)['version'];
+        self::assertSame($head['id'], $version['parent_version_id']);
+        self::assertSame($request['id'], $version['source_request_id']);
+
+        $latest = $this->body($this->call('GET', "/api/instances/{$this->instance}/versions/latest", as: $this->owner));
+        self::assertSame($version['id'], $latest['version']['id']);
+        self::assertSame(
+            ['config/b.toml' => hash('sha256', 'b2'), 'mods/a.jar' => hash('sha256', 'a'), 'shaderpacks/c.zip' => hash('sha256', 'c')],
+            array_column($latest['files'], 'sha256', 'path'),
+        );
+    }
+
+    public function test_a_conflict_blocks_the_merge_until_the_owner_keeps_a_side(): void
+    {
+        // The request changes the config and removes the mod; the head changes both.
+        $request = $this->body($this->propose($this->editor, 'Tune', [
+            $this->file('config/b.toml', 'b-request', 22),
+        ]))['change_request'];
+        $head = $this->pushVersion($this->instance, $this->owner, [
+            $this->file('mods/a.jar', 'a-head', 11),
+            $this->file('config/b.toml', 'b-head', 23),
+        ]);
+
+        $conflict = $this->call('POST', $this->path($request, 'merge'), as: $this->owner);
+        $this->assertError($conflict, 409, 'merge_conflict');
+        $body = $this->body($conflict);
+        self::assertSame(['config/b.toml', 'mods/a.jar'], $body['paths']);
+        self::assertFalse($body['game']);
+        self::assertSame($head['id'], $this->head($this->instance));
+        self::assertSame('open', $this->body($this->call('GET', $this->path($request), as: $this->owner))['change_request']['status']);
+
+        // One path resolved is not enough.
+        $partial = $this->call('POST', $this->path($request, 'merge'), ['resolve' => ['files' => ['mods/a.jar' => 'head']]], as: $this->owner);
+        self::assertSame(['config/b.toml'], $this->body($partial)['paths']);
+
+        $resolved = $this->call('POST', $this->path($request, 'merge'), [
+            'resolve' => ['files' => ['mods/a.jar' => 'head', 'config/b.toml' => 'request']],
+        ], as: $this->owner);
+        $this->assertSame(201, $resolved->getStatusCode(), (string) $resolved->getBody());
+
+        $latest = $this->body($this->call('GET', "/api/instances/{$this->instance}/versions/latest", as: $this->owner));
+        self::assertSame(
+            ['config/b.toml' => hash('sha256', 'b-request'), 'mods/a.jar' => hash('sha256', 'a-head')],
+            array_column($latest['files'], 'sha256', 'path'),
+        );
+    }
+
+    public function test_different_game_changes_conflict_until_resolved(): void
+    {
+        $files = [$this->file('mods/a.jar', 'a', 10), $this->file('config/b.toml', 'b', 20)];
+        $request = $this->body($this->propose($this->editor, 'Update', $files, [
+            'minecraft_version' => '1.21.4',
+            'loader_version' => '0.16.9',
+        ]))['change_request'];
+        $this->pushVersion($this->instance, $this->owner, [...$files, $this->file('mods/n.jar', 'n', 3)], [
+            'loader' => 'quilt',
+            'loader_version' => '0.27.1',
+        ]);
+
+        $conflict = $this->call('POST', $this->path($request, 'merge'), as: $this->owner);
+        $this->assertError($conflict, 409, 'merge_conflict');
+        self::assertSame([], $this->body($conflict)['paths']);
+        self::assertTrue($this->body($conflict)['game']);
+
+        $merged = $this->call('POST', $this->path($request, 'merge'), ['resolve' => ['game' => 'request']], as: $this->owner);
+        $this->assertSame(201, $merged->getStatusCode(), (string) $merged->getBody());
+        $version = $this->body($merged)['version'];
+        self::assertSame(['1.21.4', 'fabric', '0.16.9'], [$version['minecraft_version'], $version['loader'], $version['loader_version']]);
+        self::assertSame(3, $version['file_count']);
+    }
+
+    public function test_a_bad_resolution_is_refused(): void
+    {
+        $request = $this->body($this->propose($this->editor, 'One', [$this->file('a.txt', 'x', 1)]))['change_request'];
+
+        foreach (['head', ['files' => ['a.txt' => 'mine']], ['game' => 'both'], ['other' => 1]] as $resolve) {
+            $this->assertError(
+                $this->call('POST', $this->path($request, 'merge'), ['resolve' => $resolve], as: $this->owner),
+                400,
+                'invalid_resolution',
+            );
+        }
+    }
+
+    public function test_a_request_whose_base_was_removed_is_a_stale_base(): void
     {
         $request = $this->body($this->propose($this->editor, 'Late', [$this->file('a.txt', 'x', 1)]))['change_request'];
         $this->pushVersion($this->instance, $this->owner, [$this->file('mods/a.jar', 'a', 10)]);
+        $this->pdo()->prepare('DELETE FROM instance_versions WHERE id = ?')->execute([$this->base['id']]);
 
         $this->assertError($this->call('POST', $this->path($request, 'merge'), as: $this->owner), 409, 'stale_base');
         self::assertSame('open', $this->body($this->call('GET', $this->path($request), as: $this->owner))['change_request']['status']);

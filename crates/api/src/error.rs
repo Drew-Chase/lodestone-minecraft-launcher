@@ -130,10 +130,14 @@ error_codes! {
     InvalidStatus = "invalid_status",
     RequestClosed = "request_closed",
     RequestMerged = "request_merged",
-    /// The change was made against a version that is no longer the latest.
+    /// The version a change request was made on no longer exists, so it cannot be merged. Update the request.
     StaleBase = "stale_base",
     /// A push named a base that is not the latest version. Pull, then begin again.
     VersionConflict = "version_conflict",
+    /// A merge found paths (or the game) changed differently on both sides; [`Error::Api`]'s `paths` and `game` name them.
+    MergeConflict = "merge_conflict",
+    /// A merge's `resolve` was not `{"files": {path: "head"|"request"}, "game": "head"|"request"}`.
+    InvalidResolution = "invalid_resolution",
 }
 
 impl fmt::Display for ErrorCode {
@@ -154,6 +158,11 @@ pub enum Error {
         retry_after: Option<u64>,
         /// The blobs an `upload_incomplete` commit found unstored, by SHA-256. Empty for any other failure.
         missing: Vec<String>,
+        /// The paths a `merge_conflict` merge left unresolved, sorted. Empty for any other failure.
+        paths: Vec<String>,
+        /// Whether a `merge_conflict` merge found the game (Minecraft version, loader and loader version) changed
+        /// differently on both sides.
+        game: bool,
     },
     /// The API could not be reached, or its answer stopped arriving.
     #[error("the Lodestone API could not be reached: {0}")]
@@ -204,16 +213,24 @@ impl Error {
             error: Option<String>,
             #[serde(default)]
             missing: Vec<String>,
+            #[serde(default)]
+            paths: Vec<String>,
+            #[serde(default)]
+            game: bool,
         }
-        let (code, missing) = match serde_json::from_slice::<Body>(body) {
-            Ok(body) => (body.error.unwrap_or_default(), body.missing),
-            Err(_) => (String::new(), Vec::new()),
-        };
+        let body = serde_json::from_slice::<Body>(body).unwrap_or(Body {
+            error: None,
+            missing: Vec::new(),
+            paths: Vec::new(),
+            game: false,
+        });
         Error::Api {
             status,
-            code: ErrorCode::from_code(&code),
+            code: ErrorCode::from_code(&body.error.unwrap_or_default()),
             retry_after: retry_after(headers),
-            missing,
+            missing: body.missing,
+            paths: body.paths,
+            game: body.game,
         }
     }
 }

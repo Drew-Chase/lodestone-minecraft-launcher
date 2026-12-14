@@ -31,10 +31,7 @@ final class RequestDetail
     {
         $request = ChangeRequests::find($instanceId, $requestId);
 
-        $files = self::fileMap(
-            'SELECT path, sha256, size, mtime_ms FROM change_request_files WHERE request_id = ? ORDER BY path',
-            $requestId,
-        );
+        $files = self::requestFiles($requestId);
 
         $head = Database::pdo()->prepare('SELECT latest_version_id FROM instances WHERE id = ?');
         $head->execute([$instanceId]);
@@ -160,10 +157,19 @@ final class RequestDetail
         return $comments;
     }
 
-    /** @return array<string, array{sha256: string, size: int, mtime_ms: int}> */
-    private static function versionFiles(int $versionId): array
+    /** @return array<string, array{sha256: string, size: int, mtime_ms: int}> A version's files, keyed by path. */
+    public static function versionFiles(int $versionId): array
     {
         return self::fileMap('SELECT path, sha256, size, mtime_ms FROM version_files WHERE version_id = ?', $versionId);
+    }
+
+    /** @return array<string, array{sha256: string, size: int, mtime_ms: int}> A request's files, keyed by path. */
+    public static function requestFiles(int $requestId): array
+    {
+        return self::fileMap(
+            'SELECT path, sha256, size, mtime_ms FROM change_request_files WHERE request_id = ? ORDER BY path',
+            $requestId,
+        );
     }
 
     /** @return array<string, array{sha256: string, size: int, mtime_ms: int}> Keyed by path. */

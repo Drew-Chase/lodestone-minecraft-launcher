@@ -14,6 +14,7 @@ use app\Sync\ChangeRequests;
 use app\Sync\Manifest;
 use app\Sync\RequestDetail;
 use app\Sync\RequestMerge;
+use app\Sync\ThreeWay;
 use app\Sync\Uploads;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -151,7 +152,19 @@ final class ChangeRequestRoute
         SyncGuard::owner($userId, $instanceId);
         $requestId = SyncGuard::id($args, 'requestId');
 
-        return Json::respond($response, RequestMerge::merge($instanceId, $requestId, $userId), 201);
+        $body = Body::parse($request, optional: true);
+        $resolve = ThreeWay::resolutions($body['resolve'] ?? null);
+
+        $merged = RequestMerge::merge($instanceId, $requestId, $userId, $resolve);
+        if (isset($merged['conflicts'])) {
+            return Json::respond($response, [
+                'error' => 'merge_conflict',
+                'paths' => $merged['conflicts'],
+                'game' => $merged['game'],
+            ], 409);
+        }
+
+        return Json::respond($response, $merged, 201);
     }
 
     /**
