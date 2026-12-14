@@ -25,6 +25,7 @@ mod launch;
 pub mod launch_settings;
 mod local_data;
 mod lock;
+mod lodestone_account;
 mod message;
 mod mod_actions;
 mod mod_sources;
@@ -247,6 +248,8 @@ pub struct LodestoneLauncher {
     join_dialog: Option<servers::join::JoinDialog>,
     /// Whether the Co-op Sync dialog is open.
     coop_sync_open: bool,
+    /// The Lodestone account: its device sign-in, and the session it holds in memory. See `lodestone_account`.
+    lodestone: lodestone_account::LodestoneAccount,
     /// The export dialog, while it is open. It sits above the page, beside the alerts.
     export: Option<export::Dialog>,
     /// The migration wizard of an in-place modpack update, while it is open. It sits above the page, beside the export dialog.
@@ -335,6 +338,7 @@ impl Default for LodestoneLauncher {
             servers_dialog: None,
             join_dialog: None,
             coop_sync_open: false,
+            lodestone: lodestone_account::LodestoneAccount::default(),
             export: None,
             pack_wizard: None,
             import: None,

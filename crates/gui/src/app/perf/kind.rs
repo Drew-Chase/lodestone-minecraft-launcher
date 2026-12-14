@@ -31,6 +31,7 @@ pub fn message_kind(message: &LodestoneAppMessage) -> &'static str {
         M::ServersDialog(_) => "update.ServersDialog",
         M::JoinDialog(_) => "update.JoinDialog",
         M::CoopSync(_) => "update.CoopSync",
+        M::LodestoneAccount(_) => "update.LodestoneAccount",
         M::Instance(_) => "update.Instance",
         M::PackUpdate(_) => "update.PackUpdate",
         M::Settings(_) => "update.Settings",

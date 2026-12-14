@@ -13,6 +13,7 @@ use crate::app::components::button::Variant;
 use crate::app::components::menu::MenuItem;
 use crate::app::components::{Dropdown, TextButton};
 use crate::app::lang;
+use crate::app::lodestone_account::State as LodestoneState;
 use crate::app::pages::Page;
 use crate::app::storage::{StoredAccount, StoredCredentials};
 use crate::app::theme::{Accent, color, fonts};
@@ -34,8 +35,24 @@ pub enum AccountAction {
     Add,
 }
 
-/// The Accounts tab: the signed-in list, and a way to the Skins page. `faces` holds each Microsoft account's face by uuid.
-pub fn view<'a>(credentials: &'a StoredCredentials, faces: &'a HashMap<String, image::Handle>) -> Element<'a, Message> {
+/// What the Accounts tab shows, which the root lends the page.
+#[derive(Clone, Copy)]
+pub struct Accounts<'a> {
+    /// The Minecraft accounts kept signed in.
+    pub credentials: &'a StoredCredentials,
+    /// Each Microsoft account's face, by uuid.
+    pub faces: &'a HashMap<String, image::Handle>,
+    /// Where the Lodestone account's sign-in stands.
+    pub lodestone: &'a LodestoneState,
+}
+
+/// The Accounts tab: the Lodestone account card, then the signed-in list and a way to the Skins page.
+pub fn view(shown: Accounts<'_>) -> Element<'_, Message> {
+    let Accounts {
+        credentials,
+        faces,
+        lodestone,
+    } = shown;
     let playing = credentials.primary_index();
     let rows = credentials.accounts.iter().enumerate().map(|(index, account)| {
         let face = match account {
@@ -56,14 +73,18 @@ pub fn view<'a>(credentials: &'a StoredCredentials, faces: &'a HashMap<String, i
         TextButton::ghost(lang::t("settings.accounts.open_skins")).on_press(Message::Navigate(Page::Skins)),
     ]
     .align_y(alignment::Vertical::Center);
-    column![card(
-        lang::t("settings.accounts.signed_in_title"),
-        lang::t("settings.accounts.signed_in_subtitle"),
-        column![column(rows.collect::<Vec<_>>()).spacing(10), add, skins]
-            .spacing(14)
-            .width(Fill)
-            .into(),
-    )]
+    column![
+        super::lodestone::view(lodestone),
+        card(
+            lang::t("settings.accounts.signed_in_title"),
+            lang::t("settings.accounts.signed_in_subtitle"),
+            column![column(rows.collect::<Vec<_>>()).spacing(10), add, skins]
+                .spacing(14)
+                .width(Fill)
+                .into(),
+        ),
+    ]
+    .spacing(24)
     .width(Fill)
     .into()
 }

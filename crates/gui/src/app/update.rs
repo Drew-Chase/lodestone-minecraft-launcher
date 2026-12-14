@@ -32,7 +32,7 @@ use iced_borderless_window_resize_handle_widget::drag_resize;
 use std::path::PathBuf;
 use tracing::{debug, info, warn};
 
-use super::{LodestoneAppMessage, LodestoneLauncher, NavGroup, downloads, probe_enabled, scale, updater};
+use super::{LodestoneAppMessage, LodestoneLauncher, NavGroup, downloads, lodestone_account, probe_enabled, scale, updater};
 
 impl LodestoneLauncher {
     pub fn update(&mut self, message: LodestoneAppMessage) -> Task<LodestoneAppMessage> {
@@ -452,6 +452,11 @@ impl LodestoneLauncher {
                 AccountAction::SignOut(index) => self.remove_account(index),
                 AccountAction::Add => self.add_account(),
             },
+            LodestoneAppMessage::Settings(SettingsMessage::Lodestone(action)) => self
+                .lodestone
+                .update(lodestone_account::Message::Action(action))
+                .map(LodestoneAppMessage::LodestoneAccount),
+            LodestoneAppMessage::LodestoneAccount(message) => self.lodestone.update(message).map(LodestoneAppMessage::LodestoneAccount),
             LodestoneAppMessage::Settings(message) => self.settings.update(message).map(LodestoneAppMessage::Settings),
             // Every page's language picker routes through the same handler.
             LodestoneAppMessage::Login(LoginMessage::SelectLanguage(code)) => select_language(code),

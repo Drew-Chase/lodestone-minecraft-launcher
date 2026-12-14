@@ -8,10 +8,12 @@
 //! This crate has no GUI code.
 
 mod client;
+mod device;
 mod error;
 pub mod model;
 
 pub use client::Client;
+pub use device::{DevicePoll, MIN_INTERVAL, SLOW_DOWN_STEP};
 pub use error::{Error, ErrorCode};
 
 /// The API's address when the build names none: the local website in a debug build, the public site in a release build.

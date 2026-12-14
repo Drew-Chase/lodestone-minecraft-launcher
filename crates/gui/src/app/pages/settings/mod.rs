@@ -11,11 +11,11 @@ mod draft;
 mod edit;
 mod general;
 mod java_memory;
+mod lodestone;
 mod nav;
 pub mod network;
 mod privacy;
 
-use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path};
 
 use aurora_leaf::Icon;
@@ -40,9 +40,7 @@ use crate::app::launch_settings::{InstanceSettings, JavaChoice, LaunchChange, La
 use crate::app::pages::Page;
 use crate::app::paths::LauncherPaths;
 use crate::app::preferences::{SettingsValues, StartupPage};
-use crate::app::storage::StoredCredentials;
 use crate::app::theme::{Accent, color, fonts, parse_hex};
-use iced::widget::image;
 
 /// The Settings page: the draft the tabs edit, and what the rows need to show it.
 #[derive(Debug)]
@@ -110,6 +108,8 @@ pub enum Message {
     MemoryLoaded(u32),
     /// An account was switched, signed out of, or added. The root carries it out.
     Account(accounts::AccountAction),
+    /// A Lodestone account card control. The root carries it out, since the sign-in and its session are the root's.
+    Lodestone(crate::app::lodestone_account::Action),
     /// A folder row's button: the folder opens, or it is changed, or it goes back to its default. The root carries it out.
     Folder(FolderKind, FolderAction),
     /// Saves the saved settings to a file the user picks.
@@ -283,9 +283,13 @@ impl Settings {
     /// Applies a message. Navigation, opening the folder and saving are the root's, so they leave here untouched.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Navigate(_) | Message::Folder(..) | Message::ClearLocalData | Message::ClearCache | Message::Save | Message::Account(_) => {
-                Task::none()
-            }
+            Message::Navigate(_)
+            | Message::Folder(..)
+            | Message::ClearLocalData
+            | Message::ClearCache
+            | Message::Save
+            | Message::Account(_)
+            | Message::Lodestone(_) => Task::none(),
             Message::ExportSettings => self.export_settings(),
             Message::Section(tab) => {
                 self.tab = tab;
@@ -423,8 +427,7 @@ impl Settings {
         &'a self,
         connected: Option<bool>,
         meter: &'a Meter,
-        accounts: &'a StoredCredentials,
-        faces: &'a HashMap<String, image::Handle>,
+        accounts: accounts::Accounts<'a>,
         can_update: bool,
         window: Size,
     ) -> Element<'a, Message> {
@@ -442,7 +445,7 @@ impl Settings {
                 Tab::General,
                 general::view(shown, &self.resolution, self.draft.current(), &self.paths, can_update),
             ),
-            block(Tab::Accounts, accounts::view(accounts, faces)),
+            block(Tab::Accounts, accounts::view(accounts)),
             block(Tab::JavaMemory, java_memory::view(shown, &self.jvm, &self.runtimes)),
             block(Tab::Appearance, appearance::view(self.draft.current(), &self.custom_hex)),
             block(Tab::Network, network::view(self.draft.current(), meter, connected)),

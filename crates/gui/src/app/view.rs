@@ -443,8 +443,11 @@ impl LodestoneLauncher {
                 .view(
                     self.auth_status.as_ref().map(Result::is_ok),
                     &self.speed,
-                    &self.credentials,
-                    &self.account_faces,
+                    crate::app::pages::settings::accounts::Accounts {
+                        credentials: &self.credentials,
+                        faces: &self.account_faces,
+                        lodestone: self.lodestone.state(),
+                    },
                     self.updater.installs(),
                     self.window_size,
                 )
