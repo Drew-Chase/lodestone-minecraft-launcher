@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces the run in progress. macOS runners are often short of capacity (a job waits up
+# to 15 minutes for one and is cancelled as "not acquired by Runner"), so superseded runs should not hold places in that queue.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -17,6 +23,7 @@ jobs:
   lint:
     name: Format and lint
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       # `rustup show` installs the toolchain that rust-toolchain.toml names, with its rustfmt and clippy.
@@ -31,6 +38,8 @@ jobs:
   test:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A cold build and the whole workspace's tests, with room for a slow runner.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +55,7 @@ jobs:
   agent:
     name: Activity agent on Java ${{ matrix.java }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
