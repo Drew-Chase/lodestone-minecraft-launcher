@@ -132,6 +132,8 @@ error_codes! {
     RequestMerged = "request_merged",
     /// The change was made against a version that is no longer the latest.
     StaleBase = "stale_base",
+    /// A push named a base that is not the latest version. Pull, then begin again.
+    VersionConflict = "version_conflict",
 }
 
 impl fmt::Display for ErrorCode {

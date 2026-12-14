@@ -133,6 +133,7 @@ final class SyncRoute
         $deviceId = SyncGuard::deviceId($body);
         $details = GameVersion::fromBody($body);
         $details['message'] = GameVersion::message($body['message'] ?? null);
+        $details['base_version_id'] = Uploads::assertBase($instanceId, $body);
 
         $started = Uploads::begin($userId, $instanceId, $files, $deviceId, $store, Uploads::PURPOSE_VERSION, $details);
 

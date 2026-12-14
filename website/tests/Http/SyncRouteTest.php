@@ -229,6 +229,57 @@ final class SyncRouteTest extends DatabaseTestCase
         $this->assertError($this->beginUpload($instance, $stranger, $files), 404, 'not_found');
     }
 
+    public function test_an_upload_must_name_the_current_head_as_its_base(): void
+    {
+        $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
+        $instance = $this->instance($owner);
+        $files = [$this->file('a.txt', 'a', 5)];
+
+        // The first push names no base.
+        $first = $this->push($instance, $owner, $files);
+        self::assertNull($first['parent_version_id']);
+
+        $this->assertError($this->beginUpload($instance, $owner, $files, extra: ['base_version_id' => null]), 409, 'version_conflict');
+        $this->assertError(
+            $this->beginUpload($instance, $owner, $files, extra: ['base_version_id' => $first['id'] + 1000]),
+            409,
+            'version_conflict',
+        );
+
+        foreach (['1', 0, -1, 1.5, [1]] as $bad) {
+            $this->assertError($this->beginUpload($instance, $owner, $files, extra: ['base_version_id' => $bad]), 400, 'invalid_base_version');
+        }
+
+        $missing = ['files' => $files, ...self::GAME];
+        $this->assertError($this->call('POST', "/api/instances/$instance/uploads", $missing, as: $owner), 400, 'invalid_base_version');
+
+        $second = $this->push($instance, $owner, [$this->file('b.txt', 'b', 5)]);
+        self::assertSame($first['id'], $second['parent_version_id']);
+    }
+
+    public function test_a_head_that_moves_before_the_commit_is_a_version_conflict(): void
+    {
+        $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
+        $instance = $this->instance($owner);
+        $first = $this->push($instance, $owner, [$this->file('a.txt', 'a', 5)]);
+
+        $stale = $this->body($this->beginUpload($instance, $owner, [$this->file('b.txt', 'b', 5)]));
+        foreach ($stale['uploads'] as $upload) {
+            $this->blobs->put($upload['sha256'], $upload['size']);
+        }
+
+        $second = $this->push($instance, $owner, [$this->file('c.txt', 'c', 5)]);
+        self::assertSame($first['id'], $second['parent_version_id']);
+
+        $this->assertError($this->commit($instance, $stale['upload_id'], $owner), 409, 'version_conflict');
+        self::assertSame($second['id'], $this->head($instance));
+        self::assertSame(2, (int) $this->pdo()->query('SELECT COUNT(*) FROM instance_versions')->fetchColumn());
+
+        $session = $this->pdo()->prepare('SELECT status FROM upload_sessions WHERE id = ?');
+        $session->execute([$stale['upload_id']]);
+        self::assertSame('open', $session->fetchColumn());
+    }
+
     public function test_an_editors_version_session_cannot_be_committed(): void
     {
         $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
@@ -574,7 +625,7 @@ final class SyncRouteTest extends DatabaseTestCase
      */
     private function beginUpload(int $instance, int $as, array $files, ?int $device = null, array $extra = []): ResponseInterface
     {
-        $body = ['files' => $files, ...self::GAME, ...$extra];
+        $body = ['files' => $files, ...self::GAME, 'base_version_id' => $this->head($instance), ...$extra];
         if ($device !== null) {
             $body['device_id'] = $device;
         }

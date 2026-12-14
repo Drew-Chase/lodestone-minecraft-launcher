@@ -130,6 +130,32 @@ final class Uploads
     }
 
     /**
+     * The base_version_id of a version upload: the head the client last pulled or pushed, or null on an instance with no
+     * version. It must be the current head, so a push never overwrites a version the client has not seen.
+     *
+     * @param array<string, mixed> $body
+     * @throws AuthException invalid_base_version (400) when the key is missing or not null or a positive integer,
+     *                       version_conflict (409) when it is not the current head
+     */
+    public static function assertBase(int $instanceId, array $body): ?int
+    {
+        if (!array_key_exists('base_version_id', $body)) {
+            throw new AuthException('invalid_base_version', 400);
+        }
+
+        $base = $body['base_version_id'];
+        if ($base !== null && (!is_int($base) || $base < 1)) {
+            throw new AuthException('invalid_base_version', 400);
+        }
+
+        if ($base !== Instances::head($instanceId)) {
+            throw new AuthException('version_conflict', 409);
+        }
+
+        return $base;
+    }
+
+    /**
      * Commits a session. Returns ['missing' => [sha256, ...]] when a blob is not proven stored by this session, and leaves
      * the session open. Otherwise writes what the session is for and returns ['purpose' => ..., 'version' => ...] or
      * ['purpose' => ..., 'change_request' => ...].
@@ -137,6 +163,7 @@ final class Uploads
      * @return array<string, mixed>
      * @throws AuthException not_found (404), upload_expired (410), upload_committed (409), quota_exceeded (409),
      *                       invalid_manifest (400), forbidden (403) for a version session whose committer is not the owner,
+     *                       version_conflict (409) when the head moved since a version upload began,
      *                       and for requests forbidden (403), request_closed or request_merged (409)
      */
     public static function commit(int $userId, int $instanceId, string $uploadId, BlobStore $store): array
@@ -252,6 +279,12 @@ final class Uploads
         // rule, or before losing ownership, cannot land.
         if ($purpose === self::PURPOSE_VERSION && $ownerId !== $userId) {
             throw new AuthException('forbidden', 403);
+        }
+
+        // The head may have moved since the upload began (a merge or another push). The session stays open, so the
+        // client can pull and begin again.
+        if ($purpose === self::PURPOSE_VERSION && ($details['base_version_id'] ?? null) !== $head) {
+            throw new AuthException('version_conflict', 409);
         }
 
         $result = match ($purpose) {

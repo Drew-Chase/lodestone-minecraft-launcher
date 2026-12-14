@@ -266,6 +266,7 @@ final class ChangeRequestRouteTest extends DatabaseTestCase
         $started = $this->body($this->call('POST', "/api/instances/{$this->instance}/uploads", [
             'files' => [$this->file('big.bin', 'big', 1000)],
             ...self::game(),
+            'base_version_id' => $this->head($this->instance),
         ], as: $this->owner));
         self::assertSame(1, $started['reused']);
         self::assertSame([], $started['uploads']);

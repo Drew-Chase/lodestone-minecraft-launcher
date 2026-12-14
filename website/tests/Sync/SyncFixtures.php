@@ -43,6 +43,16 @@ trait SyncFixtures
         return (int) $this->pdo()->lastInsertId();
     }
 
+    /** The instance's latest version id, the base_version_id a client sends to push on top of it. */
+    protected function head(int $instanceId): ?int
+    {
+        $statement = $this->pdo()->prepare('SELECT latest_version_id FROM instances WHERE id = ?');
+        $statement->execute([$instanceId]);
+        $head = $statement->fetchColumn();
+
+        return $head === null || $head === false ? null : (int) $head;
+    }
+
     protected function share(int $instanceId, int $friendId, string $access): void
     {
         $statement = $this->pdo()->prepare(

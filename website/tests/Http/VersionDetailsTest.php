@@ -115,7 +115,7 @@ final class VersionDetailsTest extends DatabaseTestCase
         }
 
         $accepted = ['minecraft_version' => '24w14a', 'loader' => 'neoforge', 'loader_version' => '21.1.77-beta', 'message' => str_repeat('é', 500)];
-        $body = ['files' => $files, ...$accepted];
+        $body = ['files' => $files, ...$accepted, 'base_version_id' => $this->head($instance)];
         $this->assertSame(201, $this->call('POST', "/api/instances/$instance/uploads", $body, as: $owner)->getStatusCode());
 
         $missing = ['files' => $files, 'loader' => 'fabric', 'loader_version' => '0.16.5'];

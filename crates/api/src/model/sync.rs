@@ -123,6 +123,9 @@ pub enum Loader {
 pub struct BeginUpload {
     /// 1 to 50,000 files.
     pub files: Vec<ManifestFile>,
+    /// The latest version this push is made on: the one the client last pulled or pushed, or `None` (sent as `null`) for
+    /// an instance with no version. Any other head is refused with `version_conflict`.
+    pub base_version_id: Option<u64>,
     /// The device that pushes, when it is one of the caller's active devices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device_id: Option<u64>,

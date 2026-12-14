@@ -56,6 +56,7 @@ fn begin_upload_sends_a_null_loader_version_and_leaves_out_what_is_unset() {
             size: 10,
             mtime_ms: 1_700_000_000_000,
         }],
+        base_version_id: None,
         device_id: None,
         minecraft_version: "1.21.1".into(),
         loader: Loader::Vanilla,
@@ -66,6 +67,7 @@ fn begin_upload_sends_a_null_loader_version_and_leaves_out_what_is_unset() {
         serde_json::to_value(&upload).unwrap(),
         serde_json::json!({
             "files": [{"path": "options.txt", "sha256": "a".repeat(64), "size": 10, "mtime_ms": 1_700_000_000_000_i64}],
+            "base_version_id": null,
             "minecraft_version": "1.21.1",
             "loader": "vanilla",
             "loader_version": null,
@@ -73,6 +75,7 @@ fn begin_upload_sends_a_null_loader_version_and_leaves_out_what_is_unset() {
     );
 
     let neoforge = BeginUpload {
+        base_version_id: Some(12),
         device_id: Some(3),
         loader: Loader::NeoForge,
         loader_version: Some("21.1.77".into()),
@@ -83,6 +86,7 @@ fn begin_upload_sends_a_null_loader_version_and_leaves_out_what_is_unset() {
     assert_eq!(value["loader"], "neoforge");
     assert_eq!(value["device_id"], 3);
     assert_eq!(value["message"], "Update");
+    assert_eq!(value["base_version_id"], 12);
 }
 
 #[test]

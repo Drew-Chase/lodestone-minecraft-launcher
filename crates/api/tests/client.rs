@@ -279,6 +279,7 @@ async fn begin_upload_posts_the_manifest_and_the_game() {
             size: 3,
             mtime_ms: 5,
         }],
+        base_version_id: Some(7),
         device_id: Some(9),
         minecraft_version: "1.21.1".into(),
         loader: Loader::Fabric,
@@ -294,6 +295,7 @@ async fn begin_upload_posts_the_manifest_and_the_game() {
     assert_eq!((request.method.as_str(), request.path.as_str()), ("POST", "/api/instances/4/uploads"));
     assert_eq!(request.json()["loader"], "fabric");
     assert_eq!(request.json()["device_id"], 9);
+    assert_eq!(request.json()["base_version_id"], 7);
 }
 
 #[tokio::test]

@@ -95,6 +95,25 @@ final class Instances
         return $row === null ? null : self::present($row, $role);
     }
 
+    /**
+     * The instance's latest version id, or null when it has none. Read without a lock: a commit checks again under the
+     * instance lock.
+     *
+     * @throws AuthException not_found (404) when the instance does not exist
+     */
+    public static function head(int $instanceId): ?int
+    {
+        $statement = Database::pdo()->prepare('SELECT latest_version_id FROM instances WHERE id = ?');
+        $statement->execute([$instanceId]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+
+        if ($row === false) {
+            throw new AuthException('not_found', 404);
+        }
+
+        return $row['latest_version_id'] === null ? null : (int) $row['latest_version_id'];
+    }
+
     /** @throws AuthException not_found (404) when the instance does not exist */
     public static function ownerId(int $instanceId): int
     {

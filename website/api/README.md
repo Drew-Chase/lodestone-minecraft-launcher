@@ -112,7 +112,8 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `invalid_title` | 400 | A change request title is not 1 to 120 characters, is white space only, or has control characters. |
 | `invalid_description` | 400 | A change request description is empty, over 10,000 characters, or has control characters other than line breaks and tabs. |
 | `invalid_comment` | 400 | A comment `body` is not 1 to 5,000 characters, or has control characters other than line breaks and tabs. |
-| `invalid_base_version` | 400 | `base_version_id` is missing, or is not null and not a version of this instance. |
+| `invalid_base_version` | 400 | `base_version_id` is missing, or is not null and not a version of this instance. On a version upload, it is missing or not null or a positive integer. |
+| `version_conflict` | 409 | A version upload's `base_version_id` is not the instance's latest version, at begin or at commit. Pull the latest version and begin again. |
 | `invalid_status` | 400 | The change request list was asked for a status other than `open`, `closed`, `merged` or `all`. |
 | `request_closed` | 409 | The change request is closed, so it cannot be updated or merged. Reopen it first. |
 | `request_merged` | 409 | The change request is merged and can no longer change. |
@@ -378,7 +379,7 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | GET | `/api/instances` | 200 `{"instances"}`: the caller's own and the shared ones |
 | GET | `/api/instances/{id}` | 200 `{"instance"}` |
 | DELETE | `/api/instances/{id}` | 204, owner only |
-| POST | `/api/instances/{id}/uploads` | 201 `{"upload_id", "expires_at", "reused", "uploads"}`; body `{"files", "minecraft_version", "loader", "loader_version", "message"?, "device_id"?}` |
+| POST | `/api/instances/{id}/uploads` | 201 `{"upload_id", "expires_at", "reused", "uploads"}`; body `{"files", "base_version_id", "minecraft_version", "loader", "loader_version", "message"?, "device_id"?}`; the owner only |
 | POST | `/api/instances/{id}/uploads/{uploadId}/commit` | 201 `{"version"}` for a version, 201 `{"change_request"}` for a new request, 200 `{"change_request"}` for a request update; or 409 `upload_incomplete` with `"missing"` |
 | GET | `/api/instances/{id}/versions` | 200 `{"versions"}`, newest first, at most 100 |
 | GET | `/api/instances/{id}/versions/latest` | 200 `{"version", "files"}` |

@@ -68,7 +68,7 @@ trait SyncCalls
         $response = $this->uploadAndCommit(
             $instance,
             "/api/instances/$instance/uploads",
-            ['files' => $files, ...self::game(), ...$extra],
+            ['files' => $files, ...self::game(), 'base_version_id' => $this->head($instance), ...$extra],
             $as,
         );
         $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
