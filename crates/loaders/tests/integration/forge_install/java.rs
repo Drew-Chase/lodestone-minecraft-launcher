@@ -212,6 +212,7 @@ fn file_targets(home: &Path, entries: &[Entry]) -> Result<Vec<Target>, String> {
                 path: home.join(&entry.name),
                 sha1: Some(raw.sha1.clone()),
                 size: Some(raw.size),
+                sha256: None,
             })
         })
         .collect()

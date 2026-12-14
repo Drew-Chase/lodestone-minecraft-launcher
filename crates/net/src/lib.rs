@@ -3,8 +3,11 @@
 //! from them.
 //!
 //! The byte counter lives here too, so the speed the Network tab shows counts every download that reports progress.
+//!
+//! [`download`] fetches one file with its checks, and [`upload`] PUTs one file to a presigned address.
 
 pub mod download;
+pub mod upload;
 
 use std::sync::PoisonError;
 use std::sync::RwLock;

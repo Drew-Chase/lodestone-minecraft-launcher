@@ -295,6 +295,7 @@ impl PlatformKind for Ftb {
                 path: into.join(path?),
                 sha1: file.sha1.clone(),
                 size: file.size,
+                sha256: None,
             });
         }
         download_files(http, files, progress).await

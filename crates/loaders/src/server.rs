@@ -176,6 +176,7 @@ async fn vanilla(http: &reqwest::Client, minecraft: &str, dir: &Path) -> Result<
         path: dir.join(VANILLA_JAR),
         sha1: Some(server.sha1.clone()),
         size: Some(server.size),
+        sha256: None,
     };
     download_files(http, vec![target], None).await?;
     Ok(Launch::Jar(VANILLA_JAR.to_string()))

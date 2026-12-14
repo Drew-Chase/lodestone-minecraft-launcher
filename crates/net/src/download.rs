@@ -1,7 +1,7 @@
 //! Downloading one file so that a broken download never looks finished.
 //!
-//! The answer must be a success, the bytes stream into a part file beside the target, the SHA-1 and the size are
-//! checked while they stream, and only a file that passed both is renamed into place. A failed or abandoned download
+//! The answer must be a success, the bytes stream into a part file beside the target, the SHA-1, the SHA-256 and the size
+//! are checked while they stream, and only a file that passed every check is renamed into place. A failed or abandoned download
 //! removes its part file, so the target is either the old file, the new file, or absent.
 
 use std::fmt;
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
 
 /// One file to download: where from, where to, and what it must match. A `None` check is skipped.
@@ -18,6 +19,8 @@ pub struct Target {
     pub path: PathBuf,
     /// The SHA-1 the file must hash to, as hex in either case.
     pub sha1: Option<String>,
+    /// The SHA-256 the file must hash to, as hex in either case.
+    pub sha256: Option<String>,
     /// The size in bytes the file must have.
     pub size: Option<u64>,
 }
@@ -29,8 +32,15 @@ impl Target {
             url: url.into(),
             path: path.into(),
             sha1: None,
+            sha256: None,
             size: None,
         }
+    }
+
+    /// This target with the SHA-256 it must hash to.
+    pub fn with_sha256(mut self, sha256: impl Into<String>) -> Self {
+        self.sha256 = Some(sha256.into());
+        self
     }
 }
 
@@ -47,6 +57,8 @@ pub enum Error {
     Size { url: String, expected: u64, received: u64 },
     /// The body did not hash to the SHA-1 the target expects.
     Sha1 { url: String, expected: String, received: String },
+    /// The body did not hash to the SHA-256 the target expects.
+    Sha256 { url: String, expected: String, received: String },
 }
 
 impl fmt::Display for Error {
@@ -60,6 +72,9 @@ impl fmt::Display for Error {
             }
             Error::Sha1 { url, expected, received } => {
                 write!(f, "{url} does not match its SHA-1 (expected {expected}, got {received})")
+            }
+            Error::Sha256 { url, expected, received } => {
+                write!(f, "{url} does not match its SHA-256 (expected {expected}, got {received})")
             }
         }
     }
@@ -120,6 +135,7 @@ pub async fn fetch(client: &reqwest::Client, target: &Target, mut progress: impl
     };
     let mut file = tokio::fs::File::create(&part.path).await.map_err(io)?;
     let mut hasher = target.sha1.as_ref().map(|_| Sha1::new());
+    let mut sha256 = target.sha256.as_ref().map(|_| Sha256::new());
     let mut received: u64 = 0;
     while let Some(chunk) = response.chunk().await.map_err(failed)? {
         received += chunk.len() as u64;
@@ -134,6 +150,9 @@ pub async fn fetch(client: &reqwest::Client, target: &Target, mut progress: impl
         }
         if let Some(hasher) = hasher.as_mut() {
             hasher.update(&chunk);
+        }
+        if let Some(sha256) = sha256.as_mut() {
+            sha256.update(&chunk);
         }
         file.write_all(&chunk).await.map_err(io)?;
         crate::record_bytes(chunk.len() as u64);
@@ -156,6 +175,16 @@ pub async fn fetch(client: &reqwest::Client, target: &Target, mut progress: impl
         let digest = hex(&hasher.finalize());
         if !digest.eq_ignore_ascii_case(expected) {
             return Err(Error::Sha1 {
+                url: url.to_string(),
+                expected: expected.to_string(),
+                received: digest,
+            });
+        }
+    }
+    if let (Some(expected), Some(sha256)) = (target.sha256.as_deref(), sha256) {
+        let digest = hex(&sha256.finalize());
+        if !digest.eq_ignore_ascii_case(expected) {
+            return Err(Error::Sha256 {
                 url: url.to_string(),
                 expected: expected.to_string(),
                 received: digest,
@@ -186,6 +215,19 @@ pub fn sha1_of_file(path: &Path) -> std::io::Result<String> {
 /// The SHA-1 of `bytes`, as lowercase hex.
 pub fn sha1_hex(bytes: &[u8]) -> String {
     hex(&Sha1::digest(bytes))
+}
+
+/// The SHA-256 of the file at `path`, as lowercase hex.
+pub fn sha256_of_file(path: &Path) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hex(&hasher.finalize()))
+}
+
+/// The SHA-256 of `bytes`, as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
 }
 
 /// Lowercase hex of `bytes`.

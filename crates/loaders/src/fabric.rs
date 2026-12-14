@@ -144,6 +144,7 @@ fn artifact_files<'a>(artifacts: impl IntoIterator<Item = &'a Artifact>, default
                 path: into.join(native(relative)),
                 sha1: artifact.sha1.clone(),
                 size: artifact.size,
+                sha256: None,
             })
         })
         .collect()

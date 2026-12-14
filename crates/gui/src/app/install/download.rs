@@ -198,6 +198,7 @@ fn targets(items: Vec<Item>) -> Result<Vec<Target>, String> {
                 path: item.path,
                 sha1: item.sha1,
                 size: item.size,
+                sha256: None,
             })
         })
         .collect()

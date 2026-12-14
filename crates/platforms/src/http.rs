@@ -200,6 +200,7 @@ pub(crate) fn file_target(file: &ContentFile, url: String, into: &Path) -> Resul
         path,
         sha1: file.sha1.clone(),
         size: file.size,
+        sha256: None,
     })
 }
 

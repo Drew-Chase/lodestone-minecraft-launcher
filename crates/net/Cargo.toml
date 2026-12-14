@@ -7,10 +7,12 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-reqwest = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
 serde = { workspace = true }
+futures-util = "0.3"
 sha1 = "0.10"
-tokio = { workspace = true, features = ["fs", "io-util"] }
+sha2 = "0.10"
+tokio = { workspace = true, features = ["fs", "io-util", "macros"] }
 tracing = { workspace = true }
 
 [dev-dependencies]

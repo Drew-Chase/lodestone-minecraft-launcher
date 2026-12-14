@@ -91,6 +91,7 @@ impl LoaderKind for Vanilla {
             path: destination.clone(),
             sha1: Some(client.sha1.clone()),
             size: Some(client.size),
+            sha256: None,
         };
         if already_there(destination.clone(), client.sha1, client.size).await {
             return Ok(vec![destination]);

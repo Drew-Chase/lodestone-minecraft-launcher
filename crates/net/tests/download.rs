@@ -59,6 +59,7 @@ async fn a_good_download_lands_at_its_path_and_leaves_no_part_file() {
         path: dir.join("a.jar"),
         sha1: Some(BODY_SHA1.to_uppercase()),
         size: Some(BODY.len() as u64),
+        sha256: None,
     };
     let mut seen = 0;
     let written = fetch(&reqwest::Client::new(), &target, |received, _| seen = received).await.unwrap();
@@ -89,6 +90,7 @@ async fn a_wrong_hash_leaves_the_old_file_alone() {
         path: dir.join("a.jar"),
         sha1: Some("0000000000000000000000000000000000000000".to_string()),
         size: None,
+        sha256: None,
     };
     let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
     assert!(matches!(error, Error::Sha1 { .. }), "{error}");
@@ -105,8 +107,55 @@ async fn a_wrong_size_fails() {
         path: dir.join("a.jar"),
         sha1: None,
         size: Some(3),
+        sha256: None,
     };
     let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
     assert!(matches!(error, Error::Size { expected: 3, .. }), "{error}");
     assert!(!dir.join("a.jar").exists());
+}
+
+/// The SHA-256 of `BODY`.
+const BODY_SHA256: &str = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
+
+#[test]
+fn sha256_helpers_hash_bytes_and_files_as_lowercase_hex() {
+    assert_eq!(sha256_hex(BODY), BODY_SHA256);
+    let dir = scratch("sha256-file");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.jar"), BODY).unwrap();
+    assert_eq!(sha256_of_file(&dir.join("a.jar")).unwrap(), BODY_SHA256);
+}
+
+#[tokio::test]
+async fn a_matching_sha256_in_either_case_lands_the_file() {
+    let url = serve("200 OK", BODY).await;
+    let dir = scratch("sha256-good");
+    let target = Target::unchecked(url, dir.join("a.jar")).with_sha256(BODY_SHA256.to_uppercase());
+    let written = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap();
+    assert_eq!(written, BODY.len() as u64);
+    assert_eq!(std::fs::read(&target.path).unwrap(), BODY);
+    assert_eq!(listing(&dir), vec!["a.jar".to_string()]);
+}
+
+#[tokio::test]
+async fn a_wrong_sha256_fails_and_leaves_the_old_file_alone() {
+    let url = serve("200 OK", BODY).await;
+    let dir = scratch("sha256-bad");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.jar"), b"old").unwrap();
+    let target = Target {
+        sha1: Some(BODY_SHA1.to_string()),
+        ..Target::unchecked(url, dir.join("a.jar")).with_sha256("0".repeat(64))
+    };
+    let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
+    match &error {
+        Error::Sha256 { expected, received, .. } => {
+            assert_eq!(expected, &"0".repeat(64));
+            assert_eq!(received, BODY_SHA256);
+        }
+        other => panic!("expected a SHA-256 error, got {other}"),
+    }
+    assert!(error.to_string().contains("SHA-256"), "{error}");
+    assert_eq!(std::fs::read(dir.join("a.jar")).unwrap(), b"old");
+    assert_eq!(listing(&dir), vec!["a.jar".to_string()]);
 }
