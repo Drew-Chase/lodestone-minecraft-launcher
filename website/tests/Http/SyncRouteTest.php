@@ -483,6 +483,63 @@ final class SyncRouteTest extends DatabaseTestCase
         $this->assertError($this->commit($instance, $upload, $owner), 410, 'upload_expired');
     }
 
+    public function test_fresh_urls_cover_only_the_blobs_the_session_still_needs(): void
+    {
+        $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
+        $instance = $this->instance($owner);
+        $a = $this->digest('a');
+        $b = $this->digest('b');
+
+        $started = $this->body($this->beginUpload($instance, $owner, [
+            $this->file('a.txt', 'a', 5),
+            $this->file('b.txt', 'b', 7),
+        ]));
+        $upload = $started['upload_id'];
+        $this->blobs->put($a, 5);
+
+        $fresh = $this->call('POST', "/api/instances/$instance/uploads/$upload/urls", as: $owner);
+        $this->assertSame(200, $fresh->getStatusCode(), (string) $fresh->getBody());
+        $fresh = $this->body($fresh);
+        self::assertSame($started['expires_at'], $fresh['expires_at']);
+        self::assertSame([$b], array_column($fresh['uploads'], 'sha256'));
+        // The new URL writes with the same session's tag, so the blobs already sent still count at the commit.
+        self::assertSame($upload, $fresh['uploads'][0]['headers']['x-amz-meta-lodestone-upload']);
+
+        $this->blobs->put($b, 7);
+        self::assertSame([], $this->body($this->call('POST', "/api/instances/$instance/uploads/$upload/urls", as: $owner))['uploads']);
+        $this->assertSame(201, $this->commit($instance, $upload, $owner)->getStatusCode());
+        $this->assertError(
+            $this->call('POST', "/api/instances/$instance/uploads/$upload/urls", as: $owner),
+            409,
+            'upload_committed',
+        );
+    }
+
+    public function test_fresh_urls_need_an_open_session_of_the_caller(): void
+    {
+        $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');
+        $editor = $this->member('grace@example.test', 'Grace', true, 'solo');
+        $viewer = $this->member('linus@example.test', 'Linus', true, null);
+        $instance = $this->instance($owner);
+        $this->share($instance, $editor, 'editor');
+        $this->share($instance, $viewer, 'viewer');
+
+        $upload = $this->body($this->beginUpload($instance, $owner, [$this->file('a.txt', 'a', 5)]))['upload_id'];
+        $urls = "/api/instances/$instance/uploads/$upload/urls";
+
+        $this->assertError($this->call('POST', $urls, as: $editor), 404, 'not_found');
+        $this->assertError($this->call('POST', $urls, as: $viewer), 403, 'forbidden');
+        $this->assertError(
+            $this->call('POST', "/api/instances/$instance/uploads/" . str_repeat('0', 32) . '/urls', as: $owner),
+            404,
+            'not_found',
+        );
+
+        $this->pdo()->prepare('UPDATE upload_sessions SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 MINUTE) WHERE id = ?')
+            ->execute([$upload]);
+        $this->assertError($this->call('POST', $urls, as: $owner), 410, 'upload_expired');
+    }
+
     public function test_only_the_uploader_commits_and_an_unknown_upload_is_not_found(): void
     {
         $owner = $this->member('ada@example.test', 'Ada_L', true, 'solo');

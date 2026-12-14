@@ -7,8 +7,8 @@ use serde_json::json;
 
 use crate::error::Error;
 use crate::model::{
-    ActiveSession, BeginUpload, DeviceCode, DeviceGrant, DeviceInfo, Devices, Instance, Session, Storage, UploadSession, User, VersionDetail,
-    VersionSummary,
+    ActiveSession, BeginUpload, DeviceCode, DeviceGrant, DeviceInfo, Devices, Instance, Session, Storage, UploadSession, UploadUrls, User,
+    VersionDetail, VersionSummary,
 };
 
 /// The header that tells the refresh and logout routes the token is in the body.
@@ -182,6 +182,13 @@ impl Client {
             .json::<VersionAnswer>(self.request(Method::POST, &path, Some(access_token)))
             .await?
             .version)
+    }
+
+    /// Fresh presigned PUTs for the blobs an open upload has not yet stored, for when its URLs run out before the upload
+    /// is done. They carry the same session tag, so the blobs already sent still count at the commit.
+    pub async fn refresh_upload_urls(&self, access_token: &str, instance_id: u64, upload_id: &str) -> Result<UploadUrls, Error> {
+        let path = format!("/instances/{instance_id}/uploads/{}/urls", segment(upload_id));
+        self.json(self.request(Method::POST, &path, Some(access_token))).await
     }
 
     /// The instance's versions, newest first, at most 100.

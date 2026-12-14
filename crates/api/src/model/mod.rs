@@ -8,7 +8,8 @@ pub mod sync;
 pub use account::{ActiveSession, Device, Devices, User};
 pub use auth::{DeviceCode, DeviceGrant, DeviceInfo, GrantedDevice, Session};
 pub use sync::{
-    BeginUpload, BlobUpload, Instance, Loader, ManifestFile, Owner, Role, Storage, UploadSession, VersionDetail, VersionFile, VersionSummary,
+    BeginUpload, BlobUpload, Instance, Loader, ManifestFile, Owner, Role, Storage, UploadSession, UploadUrls, VersionDetail, VersionFile,
+    VersionSummary,
 };
 
 /// A token shown in a `Debug` print as its length only, so a logged value never carries it.

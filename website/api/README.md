@@ -383,6 +383,7 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | DELETE | `/api/instances/{id}` | 204, owner only |
 | POST | `/api/instances/{id}/uploads` | 201 `{"upload_id", "expires_at", "reused", "uploads"}`; body `{"files", "base_version_id", "minecraft_version", "loader", "loader_version", "message"?, "device_id"?}`; the owner only |
 | POST | `/api/instances/{id}/uploads/{uploadId}/commit` | 201 `{"version"}` for a version, 201 `{"change_request"}` for a new request, 200 `{"change_request"}` for a request update; or 409 `upload_incomplete` with `"missing"` |
+| POST | `/api/instances/{id}/uploads/{uploadId}/urls` | 200 `{"expires_at", "uploads"}`: fresh presigned PUTs for the open session's blobs not yet stored by it |
 | GET | `/api/instances/{id}/versions` | 200 `{"versions"}`, newest first, at most 100 |
 | GET | `/api/instances/{id}/versions/latest` | 200 `{"version", "files"}` |
 | GET | `/api/instances/{id}/versions/{versionId}` | 200 `{"version", "files"}` |
@@ -408,6 +409,7 @@ Manifest: `files` is a list of 1 to 50,000 entries `{path, sha256, size, mtime_m
 
 Uploads:
 - Begin presigns one PUT per blob that the owner's versions do not already hold. Each PUT is valid for 900 seconds. The client must send every header in the entry's `headers` object, or the signature fails. Those headers include `x-amz-meta-lodestone-upload`, which carries the session id.
+- A PUT URL lasts 900 seconds and its session an hour. Before the URLs run out, `POST /uploads/{uploadId}/urls` presigns the session's remaining blobs again: those not yet proven stored by this session, in the same `uploads` form, with the same session tag. Beginning again instead would make every blob already sent go up a second time, since each object is tagged with the session that wrote it. Only the session's own uploader may ask, with a writer role and a plan; a committed session is `409 upload_committed` and an expired one `410 upload_expired`. A user may ask 120 times an hour (`429 rate_limited`), apart from the 30 upload starts.
 - A blob the owner's versions already hold is not uploaded again, and `reused` counts those.
 - A blob the store already has is still uploaded when the owner does not hold it. A stored object does not show who wrote it, so the commit cannot take it on trust.
 - A commit checks each blob the owner does not hold. The stored object must have the right size and checksum, and its last write must carry this session's id. Any blob that fails is listed in `missing`, and the session stays open so the client can PUT again.

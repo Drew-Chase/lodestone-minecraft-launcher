@@ -149,6 +149,13 @@ pub struct UploadSession {
     pub uploads: Vec<BlobUpload>,
 }
 
+/// Fresh PUTs for an open upload: the blobs it has not yet stored, and when the session ends.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UploadUrls {
+    pub expires_at: String,
+    pub uploads: Vec<BlobUpload>,
+}
+
 /// One blob to PUT, with the presigned address (valid for 900 seconds) and the headers it was signed with.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BlobUpload {

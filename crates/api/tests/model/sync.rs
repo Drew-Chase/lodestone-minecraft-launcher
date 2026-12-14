@@ -122,3 +122,20 @@ fn a_version_detail_reads_its_files() {
     assert_eq!(detail.files[0].path, "mods/sodium.jar");
     assert_eq!(detail.files[0].url, "https://r2/blobs/ab?sig");
 }
+
+#[test]
+fn fresh_upload_urls_read_like_a_begun_uploads() {
+    let urls: UploadUrls = serde_json::from_str(
+        r#"{"expires_at": "2026-12-14T21:00:00+00:00",
+            "uploads": [{"sha256": "ab", "size": 5, "url": "https://blobs.test/put/x",
+                         "headers": {"x-amz-meta-lodestone-upload": "0123"}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(urls.expires_at, "2026-12-14T21:00:00+00:00");
+    assert_eq!(
+        urls.uploads[0].header_pairs(),
+        vec![("x-amz-meta-lodestone-upload".to_owned(), "0123".to_owned())]
+    );
+    let none: UploadUrls = serde_json::from_str(r#"{"expires_at": "2026-12-14T21:00:00+00:00", "uploads": []}"#).unwrap();
+    assert!(none.uploads.is_empty());
+}

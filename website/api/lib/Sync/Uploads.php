@@ -78,25 +78,8 @@ final class Uploads
 
         $id = bin2hex(random_bytes(16));
 
-        // Presigned before the session is written, so a failure here leaves no open session behind. Each PUT carries the
-        // session id as its tag, which is how a commit tells this session's write from any other write of the same blob.
-        $uploads = [];
-        foreach ($missing as $sha256 => $size) {
-            $signed = $store->presignPut(
-                BlobKeys::forSha256($sha256),
-                $size,
-                BlobKeys::base64Digest($sha256),
-                $id,
-                self::URL_TTL_SECONDS,
-            );
-
-            $uploads[] = [
-                'sha256' => $sha256,
-                'size' => $size,
-                'url' => $signed['url'],
-                'headers' => $signed['headers'],
-            ];
-        }
+        // Presigned before the session is written, so a failure here leaves no open session behind.
+        $uploads = self::presign($store, $missing, $id);
 
         $pdo = Database::pdo();
 
@@ -324,6 +307,70 @@ final class Uploads
         }
 
         return ['purpose' => $purpose, 'change_request' => ChangeRequests::find($instanceId, $result['change_request_id'])];
+    }
+
+    /**
+     * Fresh presigned PUTs for an open session's blobs that are not yet proven stored by it. A PUT URL lasts
+     * URL_TTL_SECONDS and the session SESSION_SECONDS, so a slow upload asks for new URLs instead of beginning again,
+     * which would make every blob already sent go up a second time under the new session's tag.
+     *
+     * @return array{expires_at: string, uploads: list<array<string, mixed>>}
+     * @throws AuthException not_found (404), upload_committed (409), upload_expired (410)
+     */
+    public static function freshUrls(int $userId, int $instanceId, string $uploadId, BlobStore $store): array
+    {
+        $statement = Database::pdo()->prepare(
+            'SELECT user_id, status, manifest, expires_at, (expires_at <= NOW(6)) AS expired
+             FROM upload_sessions WHERE id = ? AND instance_id = ?'
+        );
+        $statement->execute([$uploadId, $instanceId]);
+        $session = $statement->fetch(PDO::FETCH_ASSOC);
+
+        if ($session === false || (int) $session['user_id'] !== $userId) {
+            throw new AuthException('not_found', 404);
+        }
+        self::assertOpen($session);
+
+        $blobs = Manifest::blobs(self::decode((string) $session['manifest']));
+        $remaining = [];
+        foreach (self::missing(Instances::ownerId($instanceId), $uploadId, $blobs, $store) as $sha256) {
+            $remaining[$sha256] = $blobs[$sha256];
+        }
+
+        return [
+            'expires_at' => Times::iso((string) $session['expires_at']),
+            'uploads' => self::presign($store, $remaining, $uploadId),
+        ];
+    }
+
+    /**
+     * A presigned PUT for each blob. Each carries the session id as its tag, which is how a commit tells this session's
+     * write from any other write of the same blob.
+     *
+     * @param array<string, int> $blobs sha256 => size
+     * @return list<array{sha256: string, size: int, url: string, headers: array<string, string>}>
+     */
+    private static function presign(BlobStore $store, array $blobs, string $uploadId): array
+    {
+        $uploads = [];
+        foreach ($blobs as $sha256 => $size) {
+            $signed = $store->presignPut(
+                BlobKeys::forSha256($sha256),
+                $size,
+                BlobKeys::base64Digest($sha256),
+                $uploadId,
+                self::URL_TTL_SECONDS,
+            );
+
+            $uploads[] = [
+                'sha256' => $sha256,
+                'size' => $size,
+                'url' => $signed['url'],
+                'headers' => $signed['headers'],
+            ];
+        }
+
+        return $uploads;
     }
 
     /**

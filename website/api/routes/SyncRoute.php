@@ -37,6 +37,7 @@ final class SyncRoute
 
         $app->post('/instances/{id}/uploads', [self::class, 'beginUpload'])->add(new BearerAuth());
         $app->post('/instances/{id}/uploads/{uploadId}/commit', [self::class, 'commitUpload'])->add(new BearerAuth());
+        $app->post('/instances/{id}/uploads/{uploadId}/urls', [self::class, 'uploadUrls'])->add(new BearerAuth());
 
         $app->get('/instances/{id}/versions', [self::class, 'listVersions'])->add(new BearerAuth());
         // Registered before /versions/{versionId}, so "latest" is not read as a version id.
@@ -165,6 +166,28 @@ final class SyncRoute
             Uploads::PURPOSE_REQUEST_UPDATE => Json::respond($response, ['change_request' => $result['change_request']]),
             default => Json::respond($response, ['version' => $result['version']], 201),
         };
+    }
+
+    /**
+     * POST /api/instances/{id}/uploads/{uploadId}/urls: fresh PUT URLs for the blobs an open session still needs. The
+     * session must be the caller's, as for a commit; it counts against its own limit, not the upload starts.
+     */
+    public static function uploadUrls(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::writer($userId, $instanceId);
+        SyncGuard::assertPlan($userId);
+
+        $uploadId = (string) ($args['uploadId'] ?? '');
+        if (preg_match('/^[0-9a-f]{32}$/D', $uploadId) !== 1) {
+            throw new AuthException('not_found', 404);
+        }
+
+        $store = BlobStores::current();
+        SyncGuard::limitUrlRefreshes($userId);
+
+        return Json::respond($response, Uploads::freshUrls($userId, $instanceId, $uploadId, $store));
     }
 
     /** GET /api/instances/{id}/versions */

@@ -15,6 +15,8 @@ final class SyncGuard
 {
     public const UPLOAD_START_LIMIT = 30;
     public const UPLOAD_WINDOW_SECONDS = 3600;
+    /** Fresh upload URLs a user may ask for in UPLOAD_WINDOW_SECONDS, apart from the starts. */
+    public const URL_REFRESH_LIMIT = 120;
 
     private function __construct()
     {
@@ -112,6 +114,16 @@ final class SyncGuard
     public static function limitUploadStarts(int $userId): void
     {
         Gate::limit('sync:upload:' . $userId, self::UPLOAD_START_LIMIT, self::UPLOAD_WINDOW_SECONDS);
+    }
+
+    /**
+     * Counts a request for fresh upload URLs against its own per-user limit, so a slow upload does not spend the starts.
+     *
+     * @throws AuthException rate_limited (429)
+     */
+    public static function limitUrlRefreshes(int $userId): void
+    {
+        Gate::limit('sync:upload-urls:' . $userId, self::URL_REFRESH_LIMIT, self::UPLOAD_WINDOW_SECONDS);
     }
 
     /**
