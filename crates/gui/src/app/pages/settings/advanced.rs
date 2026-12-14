@@ -1,17 +1,22 @@
-//! The Advanced tab: settings for troubleshooting the launcher itself. So far, the present mode the window draws with, listed
-//! with what each mode does.
+//! The Advanced tab: settings for troubleshooting the launcher itself. So far, the present mode the window draws with: a
+//! dropdown of every mode, with what the chosen one does beneath it.
 
 use aurora_leaf::Icon;
-use iced::widget::{Column, Space, button, column, container, row, text};
+use iced::widget::{Column, column, container, row, text};
 use iced::{Background, Border, Element, Fill, Padding, alignment};
 
 use super::edit::Edit;
 use super::{Message, card};
-use crate::app::components::badge::Badge;
+use crate::app::components::Select;
+use crate::app::components::panel::divided;
+use crate::app::components::setting_row::described_setting;
 use crate::app::lang;
 use crate::app::preferences::SettingsValues;
 use crate::app::present_mode::{self, PRESENT_MODES, PresentMode, Startup};
 use crate::app::theme::{color, fonts, utility};
+
+/// The width of the present mode dropdown.
+const SELECT_WIDTH: f32 = 240.0;
 
 /// The Advanced tab: the present mode card.
 pub fn view<'a>(settings: &SettingsValues) -> Element<'a, Message> {
@@ -25,17 +30,71 @@ pub fn view<'a>(settings: &SettingsValues) -> Element<'a, Message> {
     .into()
 }
 
-/// The notices about this start, every mode as a choice with its description, then the note on when a change applies.
+/// The dropdown row, what the chosen mode does, the notices about this start, then the note on when a change applies.
 fn present_body<'a>(chosen: PresentMode, startup: Option<&Startup>) -> Element<'a, Message> {
-    let options = Column::with_children(PRESENT_MODES.map(|mode| option(mode, mode == chosen, startup))).spacing(8);
     let footnote = text(lang::t("settings.advanced.present_footnote"))
         .size(12)
         .font(fonts::Inter::REGULAR)
         .color(color::text_muted());
-    Column::with_children(notices(chosen, startup))
-        .push(options)
+    Column::new()
+        .push(divided(vec![mode_row(chosen)]))
+        .push(description(chosen, startup))
+        .extend(notices(chosen, startup))
         .push(footnote)
         .spacing(16)
+        .into()
+}
+
+/// The row with the dropdown. The menu is the shared one, which opens on the side of the trigger it fits and stays inside the
+/// window. Automatic carries its Recommended tag in the trigger.
+fn mode_row<'a>(chosen: PresentMode) -> Element<'a, Message> {
+    let mut select = Select::new(PRESENT_MODES.map(mode_name), PRESENT_MODES.iter().position(|mode| *mode == chosen))
+        .on_select(|index| Message::Edit(Edit::PresentMode(PRESENT_MODES[index])))
+        .width(SELECT_WIDTH);
+    if chosen == PresentMode::Automatic {
+        select = select.badge(lang::t("settings.advanced.present_recommended"));
+    }
+    described_setting(
+        lang::t("settings.advanced.present_mode"),
+        lang::t("settings.advanced.present_mode_hint"),
+        select,
+    )
+}
+
+/// What the chosen mode does, in a panel under the dropdown. For Automatic, also the mode it picks on this system.
+fn description<'a>(chosen: PresentMode, startup: Option<&Startup>) -> Element<'a, Message> {
+    let mut lines = column![
+        text(mode_name(chosen))
+            .size(13)
+            .font(fonts::Inter::SEMI_BOLD)
+            .color(color::text_headline()),
+        text(mode_description(chosen))
+            .size(12)
+            .font(fonts::Inter::REGULAR)
+            .color(color::text_muted()),
+    ]
+    .spacing(4)
+    .width(Fill);
+    if let Some(startup) = startup.filter(|_| chosen == PresentMode::Automatic) {
+        lines = lines.push(
+            text(lang::t_with("settings.advanced.present_picks", &[("mode", mode_name(startup.automatic))]))
+                .size(12)
+                .font(fonts::Inter::MEDIUM)
+                .color(color::text_default()),
+        );
+    }
+    container(lines)
+        .width(Fill)
+        .padding(Padding::new(0.0).left(16.0).right(16.0).top(12.0).bottom(12.0))
+        .style(|_| container::Style {
+            background: Some(Background::Color(color::surface_bg2())),
+            border: Border {
+                radius: 12.0.into(),
+                width: 1.0,
+                color: color::surface_line(),
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 
@@ -70,80 +129,6 @@ fn notice<'a>(line: String) -> Element<'a, Message> {
     .spacing(8)
     .align_y(alignment::Vertical::Center)
     .into()
-}
-
-/// One mode: a radio mark, its name with its tags, and what it does. A press picks it.
-fn option<'a>(mode: PresentMode, selected: bool, startup: Option<&Startup>) -> Element<'a, Message> {
-    let in_use = startup.is_some_and(|startup| startup.overridden.is_none() && startup.setting == mode);
-    let mut title = row![text(mode_name(mode)).size(14).font(fonts::Inter::SEMI_BOLD).color(color::text_headline())]
-        .spacing(8)
-        .align_y(alignment::Vertical::Center);
-    if mode == PresentMode::Automatic {
-        title = title.push(Badge::new(lang::t("settings.advanced.present_recommended"), color::primary(), color::primary_tint()).compact());
-    }
-    if in_use {
-        title = title.push(Badge::new(lang::t("settings.advanced.present_in_use"), color::cyan(), color::cyan_tint()).compact());
-    }
-    let mut details = column![
-        title,
-        text(mode_description(mode))
-            .size(12)
-            .font(fonts::Inter::REGULAR)
-            .color(color::text_muted()),
-    ]
-    .spacing(4)
-    .width(Fill);
-    if let Some(startup) = startup.filter(|_| mode == PresentMode::Automatic) {
-        details = details.push(
-            text(lang::t_with("settings.advanced.present_picks", &[("mode", mode_name(startup.automatic))]))
-                .size(12)
-                .font(fonts::Inter::MEDIUM)
-                .color(color::text_default()),
-        );
-    }
-    button(row![container(radio(selected)).padding(Padding::new(0.0).top(1.0)), details].spacing(14))
-        .width(Fill)
-        .padding(Padding::new(0.0).left(16.0).right(16.0).top(12.0).bottom(12.0))
-        .on_press(Message::Edit(Edit::PresentMode(mode)))
-        .style(move |_, status| button::Style {
-            background: Some(Background::Color(match status {
-                button::Status::Hovered | button::Status::Pressed => color::surface_bg3(),
-                _ => color::surface_bg2(),
-            })),
-            border: Border {
-                radius: 12.0.into(),
-                width: 1.0,
-                color: if selected { color::primary() } else { color::surface_line() },
-            },
-            ..button::Style::default()
-        })
-        .into()
-}
-
-/// A radio mark: a ring, with a dot in the accent while it is the choice.
-fn radio<'a>(selected: bool) -> Element<'a, Message> {
-    let dot = container(Space::new().width(8).height(8)).style(move |_| container::Style {
-        background: selected.then(|| Background::Color(color::primary())),
-        border: Border {
-            radius: 4.0.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    });
-    container(dot)
-        .width(18)
-        .height(18)
-        .align_x(alignment::Horizontal::Center)
-        .align_y(alignment::Vertical::Center)
-        .style(move |_| container::Style {
-            border: Border {
-                radius: 9.0.into(),
-                width: 1.5,
-                color: if selected { color::primary() } else { color::surface_line_strong() },
-            },
-            ..container::Style::default()
-        })
-        .into()
 }
 
 /// A mode's name.
