@@ -99,3 +99,11 @@ fn a_malformed_signature_file_is_refused() {
     assert!(check_with_key(&public_text(&key), SUMS, Some("garbage")).is_err());
     assert!(check_with_key("not a key", SUMS, Some("")).is_err());
 }
+
+#[test]
+fn the_shipped_release_key_is_empty_or_a_minisign_ed25519_key() {
+    // A bad paste into release.pub would make every launcher refuse every update, so it fails here first.
+    if configured() {
+        parse_public_key(RELEASE_PUBLIC_KEY).expect("crates/updater/release.pub holds a minisign Ed25519 public key");
+    }
+}

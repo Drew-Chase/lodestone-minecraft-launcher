@@ -21,3 +21,28 @@ the background, and the install when the user asks for it.
 - `run_silent_elevated`: starts the Windows installer with `/S` under the UAC prompt.
 - `can_write_to`, `extract_executable`, `extract_bundle`, `replace_executable`, `replace_bundle`: the Unix placement. Each copy is made beside its target, so the final step is one rename.
 - `relaunch_after_exit`: starts the launcher again once the process that asked has ended.
+
+## Signed checksums
+
+`SHA256SUMS.txt` is signed with [minisign](https://jedisct1.github.io/minisign/), and the launcher checks the signature
+(`SHA256SUMS.txt.minisig`) against the public key in `release.pub`, which is built into it. While `release.pub` is empty,
+no signature is required and the checksums are trusted as before. Once it holds a key, a release without a valid
+signature is refused, so the key and the signing step must land together.
+
+The release workflow (`.github/workflows/release.yml`) signs the list when the `MINISIGN_SECRET_KEY` secret exists. It
+fails the release when `release.pub` holds a key but the secret is missing, and it skips signing with a warning while
+both are empty.
+
+To turn signing on, once:
+
+1. Generate the key pair on a trusted machine, with a password: `minisign -G -p crates/updater/release.pub -s lodestone.key`
+2. Store the private key and its password as repository secrets:
+   `gh secret set MINISIGN_SECRET_KEY < lodestone.key` and `gh secret set MINISIGN_PASSWORD`
+3. Keep `lodestone.key` offline (a password manager or an encrypted drive). It is never committed.
+4. Commit `crates/updater/release.pub`. The next tagged release is signed, and launchers built from then on require it.
+
+`just dist` uploads a machine's own files and checksums without a signature, so once a key is configured, publish through
+the release workflow (or sign `SHA256SUMS.txt` by hand with `minisign -S` and upload the `.minisig`).
+
+Code signing of the binaries themselves (Windows Authenticode, macOS notarisation) is not done: both are paid services
+(Azure Trusted Signing, an Apple Developer membership), and the project takes on none for now. It waits in the backlog.

@@ -233,6 +233,31 @@ jobs:
           sha256sum Lodestone-* installer.sh > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Sign the checksums
+        # Launchers built with a key in crates/updater/release.pub refuse a release whose SHA256SUMS.txt is not signed by
+        # it. The private key and its password are secrets; see crates/updater/README.md for how they were made.
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            if [ -s crates/updater/release.pub ] && grep -q '[^[:space:]]' crates/updater/release.pub; then
+              echo "::error::crates/updater/release.pub holds a key but the MINISIGN_SECRET_KEY secret is missing, so launchers would refuse this release."
+              exit 1
+            fi
+            echo "::warning::No release key is configured yet, so SHA256SUMS.txt is not signed."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$key" -m dist/SHA256SUMS.txt -t "Lodestone $TAG"
+          minisign -V -p crates/updater/release.pub -m dist/SHA256SUMS.txt
+          test -f dist/SHA256SUMS.txt.minisig
+
       - name: Upload the assembled set for a manual run
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
