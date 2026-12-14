@@ -6,12 +6,14 @@ fn items() -> Vec<MenuItem> {
             label: String::from("Open"),
             icon: None,
             danger: false,
+            description: None,
         },
         MenuItem::Separator,
         MenuItem::Action {
             label: String::from("Delete"),
             icon: None,
             danger: true,
+            description: None,
         },
     ]
 }
@@ -21,6 +23,34 @@ fn heights_follow_the_spec() {
     let items = items();
     assert_eq!(items[0].height(), ROW_HEIGHT);
     assert_eq!(items[1].height(), SEPARATOR_HEIGHT);
+}
+
+// The two lines of a described row sit in order inside it, and it is taller than a plain row.
+const _: () = assert!(DESCRIBED_ROW_HEIGHT > ROW_HEIGHT && DESCRIBED_LABEL_Y < DESCRIBED_TEXT_Y && DESCRIBED_TEXT_Y < DESCRIBED_ROW_HEIGHT);
+
+/// A row with a description grows to fit its second line.
+#[test]
+fn a_described_row_takes_the_taller_height() {
+    let described = MenuItem::Action {
+        label: String::from("Mailbox"),
+        icon: None,
+        danger: false,
+        description: Some(String::from("Newest frame each refresh")),
+    };
+    assert_eq!(described.height(), DESCRIBED_ROW_HEIGHT);
+}
+
+/// Descriptions are not searched: a query finds rows by their names only.
+#[test]
+fn a_query_does_not_match_descriptions() {
+    let items = vec![MenuItem::Action {
+        label: String::from("Mailbox"),
+        icon: None,
+        danger: false,
+        description: Some(String::from("No tearing")),
+    }];
+    assert!(listed(&items, "tearing").is_empty());
+    assert_eq!(listed(&items, "mail"), vec![0]);
 }
 
 #[test]
@@ -144,4 +174,27 @@ fn a_context_menu_opens_at_the_pointer_with_no_gap() {
 fn a_menu_taller_than_the_room_is_capped_so_it_scrolls() {
     let placed = place(trigger_at(100.0, 100.0), Size::new(800.0, 600.0), 900.0);
     assert!(placed.size.height <= MAX_MENU_HEIGHT);
+}
+
+#[test]
+fn a_menu_that_fits_below_opens_below_even_with_more_room_above() {
+    // 400px above the trigger, 158px below it: a 120px menu still fits below.
+    let placed = place(trigger_at(100.0, 400.0), Size::new(800.0, 600.0), 120.0);
+    assert!(placed.below);
+    assert_eq!(placed.size.height, 120.0);
+}
+
+#[test]
+fn a_menu_that_fits_neither_side_takes_the_roomier_one_and_stays_inside() {
+    let window = Size::new(800.0, 400.0);
+    let placed = place(trigger_at(100.0, 250.0), window, 300.0);
+    assert!(!placed.below, "250px above beats 108px below");
+    assert!(placed.position.y >= SCREEN_MARGIN);
+    assert!(placed.position.y + placed.size.height <= 250.0 - GAP);
+}
+
+#[test]
+fn a_menu_keeps_a_margin_from_the_left_edge() {
+    let placed = place(trigger_at(-20.0, 100.0), Size::new(800.0, 600.0), 120.0);
+    assert_eq!(placed.position.x, SCREEN_MARGIN);
 }

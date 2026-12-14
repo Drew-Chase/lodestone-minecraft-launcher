@@ -94,6 +94,7 @@ fn item(action: Action, row: &Row) -> MenuItem {
         label,
         icon: Some(icon),
         danger,
+        description: None,
     }
 }
 

@@ -184,3 +184,16 @@ fn a_file_from_before_the_setup_wizard_has_not_finished_it() {
     assert!(!preferences.setup_finished);
     assert_eq!(preferences.instances_folder, None);
 }
+
+#[test]
+fn the_present_mode_is_saved_under_advanced_and_an_older_file_takes_automatic() {
+    let older: Preferences = serde_json::from_str(r#"{"language":"en_us"}"#).expect("older files parse");
+    assert_eq!(older.settings.advanced.present_mode, PresentMode::Automatic);
+
+    let mut preferences = Preferences::default();
+    preferences.settings.advanced.present_mode = PresentMode::FifoRelaxed;
+    let json = serde_json::to_string(&preferences).expect("serializes");
+    assert!(json.contains(r#""advanced":{"present_mode":"fifo_relaxed"}"#), "{json}");
+    let loaded: Preferences = serde_json::from_str(&json).expect("parses");
+    assert_eq!(loaded.settings.advanced.present_mode, PresentMode::FifoRelaxed);
+}

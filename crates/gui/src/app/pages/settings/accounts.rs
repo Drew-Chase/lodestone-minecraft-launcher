@@ -92,11 +92,13 @@ fn account_row<'a>(index: usize, account: &StoredAccount, playing: bool, face: O
                 label: lang::t("settings.accounts.make_primary").to_owned(),
                 icon: None,
                 danger: false,
+                description: None,
             },
             MenuItem::Action {
                 label: lang::t("settings.accounts.sign_out").to_owned(),
                 icon: None,
                 danger: true,
+                description: None,
             },
         ])
         .on_select(move |choice| {

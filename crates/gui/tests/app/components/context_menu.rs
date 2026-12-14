@@ -6,6 +6,7 @@ fn one_row() -> Vec<MenuItem> {
         label: String::from("Open"),
         icon: None,
         danger: false,
+        description: None,
     }]
 }
 

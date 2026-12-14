@@ -38,6 +38,7 @@ pub mod paths;
 pub mod perf;
 pub mod portable;
 mod preferences;
+pub(crate) mod present_mode;
 mod resource;
 mod retention;
 mod reveal;

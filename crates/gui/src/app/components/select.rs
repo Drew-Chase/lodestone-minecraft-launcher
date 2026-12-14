@@ -81,6 +81,8 @@ pub struct Select<'a, Message> {
     caption: Option<String>,
     /// A pill drawn right after the label, when set, such as a "latest" marker.
     badge: Option<String>,
+    /// The menu's width when it should be wider than the trigger, such as to fit descriptions.
+    menu_width: Option<f32>,
 }
 
 #[derive(Debug)]
@@ -101,6 +103,7 @@ impl<'a, Message: 'a> Select<'a, Message> {
                 label: option.clone(),
                 icon: None,
                 danger: false,
+                description: None,
             })
             .collect();
         Self {
@@ -117,7 +120,26 @@ impl<'a, Message: 'a> Select<'a, Message> {
             leading_icon: None,
             caption: None,
             badge: None,
+            menu_width: None,
         }
+    }
+
+    /// Gives each option a muted line under its name in the menu, in the order of the options. Options past the end of
+    /// `descriptions` have none. The search still matches names only.
+    pub fn descriptions<I: IntoIterator<Item = impl Into<String>>>(mut self, descriptions: I) -> Self {
+        for (item, text) in self.items.iter_mut().zip(descriptions) {
+            if let MenuItem::Action { description, .. } = item {
+                *description = Some(text.into());
+            }
+        }
+        self
+    }
+
+    /// Opens the menu `width` pixels wide when that is wider than the trigger. The menu lines up with the trigger's right
+    /// edge, since a wide menu most often belongs to a control at the end of a row, and shifts to stay inside the window.
+    pub fn menu_width(mut self, width: f32) -> Self {
+        self.menu_width = Some(width);
+        self
     }
 
     /// Sets the message produced when an option is selected.
@@ -481,6 +503,8 @@ impl<Message: 'static> Widget<Message, Theme, BaseRenderer> for Select<'_, Messa
     ) -> Option<overlay::Element<'b, Message, Theme, BaseRenderer>> {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        // A menu wider than the trigger shares its right edge, then shifts to stay inside the window.
+        let width = self.menu_width.map_or(bounds.width, |width| width.max(bounds.width));
 
         menu::overlay::<'b, 'b, Message>(
             &mut state.menu,
@@ -488,9 +512,9 @@ impl<Message: 'static> Widget<Message, Theme, BaseRenderer> for Select<'_, Messa
             self.selected,
             self.on_select.as_deref(),
             Anchor {
-                origin: Point::new(bounds.x + translation.x, bounds.y + translation.y),
+                origin: Point::new(bounds.x + bounds.width - width + translation.x, bounds.y + translation.y),
                 trigger_height: bounds.height,
-                width: bounds.width,
+                width,
                 gap: GAP,
             },
             self.searchable,

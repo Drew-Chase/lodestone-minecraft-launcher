@@ -8,9 +8,9 @@
 //!
 //! ```text
 //! Dropdown::new(Icon::lucide().ellipsis_vertical())
-//!     .item(MenuItem::Action { label: "Duplicate".into(), icon: None, danger: false })
+//!     .item(MenuItem::Action { label: "Duplicate".into(), icon: None, danger: false, description: None })
 //!     .separator()
-//!     .item(MenuItem::Action { label: "Delete".into(), icon: None, danger: true })
+//!     .item(MenuItem::Action { label: "Delete".into(), icon: None, danger: true, description: None })
 //!     .on_select(|i| Message::InstanceAction(i))
 //! ```
 

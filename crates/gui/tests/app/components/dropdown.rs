@@ -6,12 +6,14 @@ fn dropdown() -> Dropdown<()> {
             label: String::from("Open"),
             icon: None,
             danger: false,
+            description: None,
         })
         .separator()
         .item(MenuItem::Action {
             label: String::from("Delete"),
             icon: None,
             danger: true,
+            description: None,
         })
         .on_select(|_| ())
 }

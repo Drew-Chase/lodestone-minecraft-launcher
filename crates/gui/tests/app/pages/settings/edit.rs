@@ -75,3 +75,11 @@ fn the_privacy_edits_write_their_own_fields() {
     assert!(!values.privacy.network_access);
     assert!(values.privacy.hardware_access);
 }
+
+#[test]
+fn the_present_mode_edit_writes_the_advanced_setting() {
+    let mut values = SettingsValues::default();
+    assert_eq!(values.advanced.present_mode, PresentMode::Automatic);
+    Edit::PresentMode(PresentMode::Mailbox).apply(&mut values);
+    assert_eq!(values.advanced.present_mode, PresentMode::Mailbox);
+}

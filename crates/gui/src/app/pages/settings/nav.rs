@@ -1,4 +1,4 @@
-//! The Settings sidebar: the six sections, with the one at the top of the page lit, and the launcher's version and build at
+//! The Settings sidebar: the seven sections, with the one at the top of the page lit, and the launcher's version and build at
 //! its foot. A press scrolls the page to its section, and the page's scroll lights the section it reaches.
 
 use iced::widget::scrollable::Viewport;
@@ -45,7 +45,7 @@ fn anchors() -> Vec<(Tab, Id)> {
     Tab::ALL.into_iter().map(|tab| (tab, tab.anchor_id())).collect()
 }
 
-/// The sidebar: an eyebrow, the six sections, and the launcher's version and build.
+/// The sidebar: an eyebrow, the seven sections, and the launcher's version and build.
 pub fn view<'a>(active: Tab) -> Element<'a, Message> {
     let tabs = Tab::ALL
         .into_iter()
