@@ -16,7 +16,11 @@ final class Versions
     public const LIST_LIMIT = 100;
     public const URL_TTL_SECONDS = 900;
 
-    private const SUMMARY = 'SELECT v.id, v.created_at, v.file_count, v.total_bytes, u.username AS pusher
+    /** The version columns a summary reads, for a query that names the version table `v`. */
+    public const COLUMNS = 'v.id, v.created_at, v.file_count, v.total_bytes, v.minecraft_version, v.loader,
+        v.loader_version, v.parent_version_id, v.message, v.source_request_id';
+
+    private const SUMMARY = 'SELECT ' . self::COLUMNS . ', u.username AS pusher
         FROM instance_versions v
         JOIN users u ON u.id = v.pushed_by';
 
@@ -89,15 +93,31 @@ final class Versions
         return self::fromRow($row);
     }
 
-    /** @return array<string, mixed> */
-    public static function summary(int $id, string $createdAt, int $fileCount, int $totalBytes, ?string $pushedBy): array
+    /**
+     * A version as the API returns it, from a row whose keys carry $prefix: id, created_at, file_count, total_bytes,
+     * minecraft_version, loader, loader_version, parent_version_id, message, source_request_id and pusher (the username of
+     * the account that pushed or merged it). Versions written before the game fields existed return them as null.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function summary(array $row, string $prefix = ''): array
     {
+        $text = static fn (string $key): ?string => $row[$prefix . $key] === null ? null : (string) $row[$prefix . $key];
+        $id = static fn (string $key): ?int => $row[$prefix . $key] === null ? null : (int) $row[$prefix . $key];
+
         return [
-            'id' => $id,
-            'created_at' => Times::iso($createdAt),
-            'file_count' => $fileCount,
-            'total_bytes' => $totalBytes,
-            'pushed_by' => $pushedBy,
+            'id' => (int) $row[$prefix . 'id'],
+            'created_at' => Times::iso((string) $row[$prefix . 'created_at']),
+            'file_count' => (int) $row[$prefix . 'file_count'],
+            'total_bytes' => (int) $row[$prefix . 'total_bytes'],
+            'pushed_by' => $text('pusher'),
+            'minecraft_version' => $text('minecraft_version'),
+            'loader' => $text('loader'),
+            'loader_version' => $text('loader_version'),
+            'parent_version_id' => $id('parent_version_id'),
+            'message' => $text('message'),
+            'source_request_id' => $id('source_request_id'),
         ];
     }
 
@@ -144,12 +164,6 @@ final class Versions
      */
     private static function fromRow(array $row): array
     {
-        return self::summary(
-            (int) $row['id'],
-            (string) $row['created_at'],
-            (int) $row['file_count'],
-            (int) $row['total_bytes'],
-            (string) $row['pusher'],
-        );
+        return self::summary($row);
     }
 }

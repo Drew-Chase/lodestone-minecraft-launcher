@@ -10,8 +10,9 @@ use app\Db\Database;
 use PDO;
 
 /**
- * Storage an owner uses: the distinct blobs that any version of an instance the owner holds refers to. Shares and
- * editors never count against the owner's allowance.
+ * Storage an owner uses: the distinct blobs that any version of an instance the owner holds refers to, and those of open
+ * change requests on them (Blobs::HELD_BY_OWNER). Shares never count against the friend's allowance: an editor's uploads
+ * and requests count against the owner's.
  */
 final class Quota
 {
@@ -22,15 +23,9 @@ final class Quota
     public static function usedBytes(int $ownerId): int
     {
         $statement = Database::pdo()->prepare(
-            'SELECT COALESCE(SUM(b.size), 0) FROM blobs b
-             WHERE b.sha256 IN (
-                 SELECT vf.sha256 FROM version_files vf
-                 JOIN instance_versions iv ON iv.id = vf.version_id
-                 JOIN instances i ON i.id = iv.instance_id
-                 WHERE i.owner_id = ?
-             )'
+            'SELECT COALESCE(SUM(b.size), 0) FROM blobs b WHERE b.sha256 IN (' . Blobs::HELD_BY_OWNER . ')'
         );
-        $statement->execute([$ownerId]);
+        $statement->execute([$ownerId, $ownerId]);
 
         return (int) $statement->fetchColumn();
     }

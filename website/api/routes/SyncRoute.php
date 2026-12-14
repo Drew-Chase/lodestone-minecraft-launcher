@@ -6,12 +6,12 @@ namespace routes;
 
 use app\Auth\AuthException;
 use app\Billing\Entitlements;
-use app\Friends\Gate;
 use app\Http\BearerAuth;
 use app\Http\Body;
 use app\Http\Json;
 use app\Storage\BlobStores;
 use app\Sync\Access;
+use app\Sync\GameVersion;
 use app\Sync\Instances;
 use app\Sync\Manifest;
 use app\Sync\Quota;
@@ -27,9 +27,6 @@ use Slim\App;
  */
 final class SyncRoute
 {
-    private const UPLOAD_START_LIMIT = 30;
-    private const UPLOAD_WINDOW_SECONDS = 3600;
-
     public static function configure(App $app): void
     {
         $app->get('/storage', [self::class, 'storage'])->add(new BearerAuth());
@@ -51,7 +48,7 @@ final class SyncRoute
     /** GET /api/storage */
     public static function storage(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $userId = self::account($request);
+        $userId = SyncGuard::account($request);
         $entitlements = Entitlements::for($userId);
 
         return Json::respond($response, [
@@ -65,8 +62,8 @@ final class SyncRoute
     /** POST /api/instances */
     public static function createInstance(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $userId = self::account($request, verified: true);
-        self::assertPlan($userId);
+        $userId = SyncGuard::account($request, verified: true);
+        SyncGuard::assertPlan($userId);
 
         $body = Body::parse($request, optional: true);
         $name = $body['name'] ?? null;
@@ -80,7 +77,7 @@ final class SyncRoute
     /** GET /api/instances */
     public static function listInstances(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $userId = self::account($request);
+        $userId = SyncGuard::account($request);
 
         return Json::respond($response, ['instances' => Instances::listFor($userId)]);
     }
@@ -88,9 +85,9 @@ final class SyncRoute
     /** GET /api/instances/{id} */
     public static function showInstance(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request);
-        $instanceId = self::id($args);
-        $role = self::role($userId, $instanceId);
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        $role = SyncGuard::role($userId, $instanceId);
 
         $instance = Instances::find($instanceId, $role);
         if ($instance === null) {
@@ -103,10 +100,10 @@ final class SyncRoute
     /** DELETE /api/instances/{id} */
     public static function deleteInstance(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request);
-        $instanceId = self::id($args);
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
 
-        if (self::role($userId, $instanceId) !== Access::OWNER) {
+        if (SyncGuard::role($userId, $instanceId) !== Access::OWNER) {
             throw new AuthException('forbidden', 403);
         }
 
@@ -118,15 +115,14 @@ final class SyncRoute
     /** POST /api/instances/{id}/uploads */
     public static function beginUpload(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request, verified: true);
-        $instanceId = self::id($args);
-        self::writer($userId, $instanceId);
-        self::assertPlan($userId);
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::writer($userId, $instanceId);
+        SyncGuard::assertPlan($userId);
 
         $store = BlobStores::current();
 
-        // Counts every start that gets past the checks above, including one whose manifest is then refused.
-        Gate::limit('sync:upload:' . $userId, self::UPLOAD_START_LIMIT, self::UPLOAD_WINDOW_SECONDS);
+        SyncGuard::limitUploadStarts($userId);
 
         // A body that is not JSON, or is too large to be a manifest, is refused as an invalid manifest.
         try {
@@ -136,13 +132,11 @@ final class SyncRoute
         }
 
         $files = Manifest::validate($body['files'] ?? null);
+        $deviceId = SyncGuard::deviceId($body);
+        $details = GameVersion::fromBody($body);
+        $details['message'] = GameVersion::message($body['message'] ?? null);
 
-        $deviceId = $body['device_id'] ?? null;
-        if ($deviceId !== null && (!is_int($deviceId) || $deviceId < 1)) {
-            throw new AuthException('invalid_device', 400);
-        }
-
-        $started = Uploads::begin($userId, $instanceId, $files, $deviceId, $store);
+        $started = Uploads::begin($userId, $instanceId, $files, $deviceId, $store, Uploads::PURPOSE_VERSION, $details);
 
         return Json::respond($response, $started, 201);
     }
@@ -150,10 +144,10 @@ final class SyncRoute
     /** POST /api/instances/{id}/uploads/{uploadId}/commit */
     public static function commitUpload(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request, verified: true);
-        $instanceId = self::id($args);
-        self::writer($userId, $instanceId);
-        self::assertPlan($userId);
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::writer($userId, $instanceId);
+        SyncGuard::assertPlan($userId);
 
         $uploadId = (string) ($args['uploadId'] ?? '');
         if (preg_match('/^[0-9a-f]{32}$/D', $uploadId) !== 1) {
@@ -166,15 +160,20 @@ final class SyncRoute
             return Json::respond($response, ['error' => 'upload_incomplete', 'missing' => $result['missing']], 409);
         }
 
-        return Json::respond($response, ['version' => $result['version']], 201);
+        // A new request is created (201); a request's new proposal replaces the old one (200).
+        return match ($result['purpose']) {
+            Uploads::PURPOSE_REQUEST => Json::respond($response, ['change_request' => $result['change_request']], 201),
+            Uploads::PURPOSE_REQUEST_UPDATE => Json::respond($response, ['change_request' => $result['change_request']]),
+            default => Json::respond($response, ['version' => $result['version']], 201),
+        };
     }
 
     /** GET /api/instances/{id}/versions */
     public static function listVersions(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request);
-        $instanceId = self::id($args);
-        self::role($userId, $instanceId);
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::role($userId, $instanceId);
 
         return Json::respond($response, ['versions' => Versions::list($instanceId)]);
     }
@@ -182,9 +181,9 @@ final class SyncRoute
     /** GET /api/instances/{id}/versions/latest */
     public static function latestVersion(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request);
-        $instanceId = self::id($args);
-        self::role($userId, $instanceId);
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::role($userId, $instanceId);
 
         $latest = Versions::latest($instanceId, BlobStores::current());
         if ($latest === null) {
@@ -197,9 +196,9 @@ final class SyncRoute
     /** GET /api/instances/{id}/versions/{versionId} */
     public static function showVersion(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $userId = self::account($request);
-        $instanceId = self::id($args);
-        self::role($userId, $instanceId);
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::role($userId, $instanceId);
 
         $versionId = (string) ($args['versionId'] ?? '');
         if (preg_match('/^[1-9][0-9]{0,18}$/D', $versionId) !== 1) {
@@ -212,76 +211,5 @@ final class SyncRoute
         }
 
         return Json::respond($response, $version);
-    }
-
-    /**
-     * The signed-in account. Every route runs it first, so a missing or deleted account is refused before any work.
-     *
-     * @throws AuthException unauthorized (401), or email_not_verified (403) when $verified is set and the email is not verified
-     */
-    private static function account(ServerRequestInterface $request, bool $verified = false): int
-    {
-        $userId = (int) $request->getAttribute('user_id');
-        $user = Gate::active($userId);
-
-        if ($verified) {
-            Gate::verified($user);
-        }
-
-        return $userId;
-    }
-
-    /**
-     * The user's role on the instance. Any role may read; a user with no role gets 404, so the instance is not revealed.
-     *
-     * @throws AuthException not_found (404)
-     */
-    private static function role(int $userId, int $instanceId): string
-    {
-        $role = Access::roleFor($userId, $instanceId);
-        if ($role === null) {
-            throw new AuthException('not_found', 404);
-        }
-
-        return $role;
-    }
-
-    /**
-     * The role for a write that owners and editors may make.
-     *
-     * @throws AuthException not_found (404) or forbidden (403) for a viewer
-     */
-    private static function writer(int $userId, int $instanceId): string
-    {
-        $role = self::role($userId, $instanceId);
-        if ($role === Access::VIEWER) {
-            throw new AuthException('forbidden', 403);
-        }
-
-        return $role;
-    }
-
-    /** @throws AuthException plan_required (403) when the user's plan has no storage */
-    private static function assertPlan(int $userId): void
-    {
-        if (Entitlements::for($userId)['storage_bytes'] <= 0) {
-            throw new AuthException('plan_required', 403);
-        }
-    }
-
-    /**
-     * The instance id from the path. A malformed id is not found, like a missing one.
-     *
-     * @param array<string, mixed> $args
-     * @throws AuthException not_found (404)
-     */
-    private static function id(array $args): int
-    {
-        $id = (string) ($args['id'] ?? '');
-        if (preg_match('/^[1-9][0-9]{0,18}$/D', $id) !== 1) {
-            throw new AuthException('not_found', 404);
-        }
-
-        return (int) $id;
     }
 }

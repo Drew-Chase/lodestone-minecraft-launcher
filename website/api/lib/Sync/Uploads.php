@@ -12,29 +12,43 @@ use PDO;
 
 /**
  * Upload sessions: a client begins one with its manifest, PUTs the blobs the owner does not already hold, then commits.
- * A commit writes the version only when every blob it needs is proven stored by this session.
+ * A commit writes only when every blob it needs is proven stored by this session. What it writes is the session's
+ * purpose: a version on the main line, a new change request, or a new proposal for an open request.
  */
 final class Uploads
 {
     public const SESSION_SECONDS = 3600;
     public const URL_TTL_SECONDS = 900;
 
-    private const CHUNK = 500;
+    public const PURPOSE_VERSION = 'version';
+    public const PURPOSE_REQUEST = 'request';
+    public const PURPOSE_REQUEST_UPDATE = 'request_update';
 
     private function __construct()
     {
     }
 
     /**
-     * Starts a session for a validated manifest. A blob the owner's versions already hold needs no upload. Every other blob
-     * gets a presigned PUT, even when the store already has its bytes, since a stored object does not show who wrote it.
+     * Starts a session for a validated manifest. A blob the owner already holds needs no upload. Every other blob gets a
+     * presigned PUT, even when the store already has its bytes, since a stored object does not show who wrote it.
+     *
+     * $details is what the commit writes besides the files: the game fields and message for a version, and for a request
+     * also its title, description, base version and (for an update) its id. The caller has checked them.
      *
      * @param list<array{path: string, sha256: string, size: int, mtime_ms: int}> $files
+     * @param array<string, mixed> $details
      * @return array{upload_id: string, expires_at: string, reused: int, uploads: list<array<string, mixed>>}
      * @throws AuthException invalid_device (400), invalid_manifest (400), quota_exceeded (409)
      */
-    public static function begin(int $userId, int $instanceId, array $files, ?int $deviceId, BlobStore $store): array
-    {
+    public static function begin(
+        int $userId,
+        int $instanceId,
+        array $files,
+        ?int $deviceId,
+        BlobStore $store,
+        string $purpose = self::PURPOSE_VERSION,
+        array $details = [],
+    ): array {
         $ownerId = Instances::ownerId($instanceId);
 
         if ($deviceId !== null) {
@@ -48,7 +62,7 @@ final class Uploads
         $neededBytes = 0;
         foreach ($blobs as $sha256 => $size) {
             if (isset($owned[$sha256])) {
-                // The owner's versions hold these bytes at one size, so a different size means a bad manifest.
+                // The owner holds these bytes at one size, so a different size means a bad manifest.
                 if ($owned[$sha256] !== $size) {
                     throw new AuthException('invalid_manifest', 400);
                 }
@@ -88,8 +102,8 @@ final class Uploads
 
         $insert = $pdo->prepare(
             'INSERT INTO upload_sessions
-                (id, instance_id, user_id, device_id, manifest, file_count, total_bytes, status, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(6), INTERVAL ' . self::SESSION_SECONDS . ' SECOND))'
+                (id, instance_id, user_id, device_id, manifest, file_count, total_bytes, status, purpose, details, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(6), INTERVAL ' . self::SESSION_SECONDS . ' SECOND))'
         );
         $insert->execute([
             $id,
@@ -100,6 +114,8 @@ final class Uploads
             count($files),
             Manifest::totalBytes($files),
             'open',
+            $purpose,
+            json_encode((object) $details, JSON_THROW_ON_ERROR),
         ]);
 
         $expires = $pdo->prepare('SELECT expires_at FROM upload_sessions WHERE id = ?');
@@ -115,11 +131,12 @@ final class Uploads
 
     /**
      * Commits a session. Returns ['missing' => [sha256, ...]] when a blob is not proven stored by this session, and leaves
-     * the session open. Otherwise returns ['version' => ...] after writing the version.
+     * the session open. Otherwise writes what the session is for and returns ['purpose' => ..., 'version' => ...] or
+     * ['purpose' => ..., 'change_request' => ...].
      *
-     * @return array{missing: list<string>}|array{version: array<string, mixed>}
+     * @return array<string, mixed>
      * @throws AuthException not_found (404), upload_expired (410), upload_committed (409), quota_exceeded (409),
-     *                       invalid_manifest (400)
+     *                       invalid_manifest (400), and for requests forbidden (403), request_closed or request_merged (409)
      */
     public static function commit(int $userId, int $instanceId, string $uploadId, BlobStore $store): array
     {
@@ -136,7 +153,7 @@ final class Uploads
         }
         self::assertOpen($session);
 
-        $files = self::manifest((string) $session['manifest']);
+        $files = self::decode((string) $session['manifest']);
         $blobs = Manifest::blobs($files);
 
         $missing = self::missing(Instances::ownerId($instanceId), $uploadId, $blobs, $store);
@@ -144,16 +161,50 @@ final class Uploads
             return ['missing' => $missing];
         }
 
-        $version = Database::transaction(
+        return Database::transaction(
             static fn (PDO $pdo): array => self::record($pdo, $userId, $instanceId, $uploadId, $files, $blobs)
         );
-
-        return ['version' => $version];
     }
 
     /**
-     * Writes the version inside the caller's transaction. The instance row, then the owner, then the session are locked,
-     * always in that order, so commits for one owner run one at a time and the quota check sees the latest state.
+     * Writes the rows a version needs and returns its id: the version, then its files. The caller holds the instance lock
+     * and moves the instance's latest version.
+     *
+     * @param array{instance_id: int, pushed_by: int, device_id: ?int, parent_version_id: ?int, message: ?string,
+     *              source_request_id: ?int, minecraft_version: ?string, loader: ?string, loader_version: ?string} $version
+     * @param list<array{path: string, sha256: string, size: int, mtime_ms: int}> $files
+     */
+    public static function writeVersion(PDO $pdo, array $version, array $files): int
+    {
+        $pdo->prepare(
+            'INSERT INTO instance_versions
+                (instance_id, pushed_by, device_id, file_count, total_bytes, minecraft_version, loader, loader_version,
+                 parent_version_id, message, source_request_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $version['instance_id'],
+            $version['pushed_by'],
+            $version['device_id'],
+            count($files),
+            Manifest::totalBytes($files),
+            $version['minecraft_version'],
+            $version['loader'],
+            $version['loader_version'],
+            $version['parent_version_id'],
+            $version['message'],
+            $version['source_request_id'],
+        ]);
+        $versionId = (int) $pdo->lastInsertId();
+
+        Manifest::insertFiles($pdo, 'version_files', 'version_id', $versionId, $files);
+
+        return $versionId;
+    }
+
+    /**
+     * Writes what the session is for inside the caller's transaction. The instance row, then the owner, then the session
+     * are locked, always in that order, so commits for one owner run one at a time and the quota check sees the latest
+     * state.
      *
      * @param list<array{path: string, sha256: string, size: int, mtime_ms: int}> $files
      * @param array<string, int> $blobs
@@ -168,17 +219,19 @@ final class Uploads
         array $files,
         array $blobs,
     ): array {
-        $owner = $pdo->prepare('SELECT owner_id FROM instances WHERE id = ? FOR UPDATE');
-        $owner->execute([$instanceId]);
-        $ownerId = $owner->fetchColumn();
-        if ($ownerId === false) {
+        $instance = $pdo->prepare('SELECT owner_id, latest_version_id FROM instances WHERE id = ? FOR UPDATE');
+        $instance->execute([$instanceId]);
+        $row = $instance->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
             throw new AuthException('not_found', 404);
         }
+        $ownerId = (int) $row['owner_id'];
+        $head = $row['latest_version_id'] === null ? null : (int) $row['latest_version_id'];
 
-        $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([(int) $ownerId]);
+        $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
 
         $lock = $pdo->prepare(
-            'SELECT device_id, status, (expires_at <= NOW(6)) AS expired
+            'SELECT device_id, status, purpose, details, (expires_at <= NOW(6)) AS expired
              FROM upload_sessions WHERE id = ? AND instance_id = ? FOR UPDATE'
         );
         $lock->execute([$uploadId, $instanceId]);
@@ -188,46 +241,36 @@ final class Uploads
         }
         self::assertOpen($session);
 
-        $stored = Blobs::storedSizes(array_keys($blobs));
-        $insertBlob = $pdo->prepare('INSERT INTO blobs (sha256, size) VALUES (?, ?) ON DUPLICATE KEY UPDATE size = size');
-        foreach ($blobs as $sha256 => $size) {
-            if (!isset($stored[$sha256])) {
-                $insertBlob->execute([$sha256, $size]);
-            } elseif ($stored[$sha256] !== $size) {
-                // A digest names one set of bytes, so a manifest that disagrees with the table is refused.
-                throw new AuthException('invalid_manifest', 400);
-            }
-        }
+        self::storeBlobs($pdo, $blobs);
 
-        $pdo->prepare(
-            'INSERT INTO instance_versions (instance_id, pushed_by, device_id, file_count, total_bytes)
-             VALUES (?, ?, ?, ?, ?)'
-        )->execute([
-            $instanceId,
-            $userId,
-            $session['device_id'],
-            count($files),
-            Manifest::totalBytes($files),
-        ]);
-        $versionId = (int) $pdo->lastInsertId();
+        /** @var array<string, mixed> $details */
+        $details = json_decode((string) ($session['details'] ?? '{}'), true, 512, JSON_THROW_ON_ERROR) ?? [];
+        $purpose = (string) $session['purpose'];
 
-        foreach (array_chunk($files, self::CHUNK) as $chunk) {
-            $placeholders = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)'));
-            $params = [];
-            foreach ($chunk as $file) {
-                array_push($params, $versionId, $file['path'], $file['sha256'], $file['size'], $file['mtime_ms']);
-            }
+        $result = match ($purpose) {
+            self::PURPOSE_REQUEST => ['change_request_id' => ChangeRequests::open($pdo, $instanceId, $userId, $details, $files)],
+            self::PURPOSE_REQUEST_UPDATE => ['change_request_id' => ChangeRequests::replace($pdo, $instanceId, $userId, $details, $files)],
+            default => ['version_id' => self::writeVersion($pdo, [
+                'instance_id' => $instanceId,
+                'pushed_by' => $userId,
+                'device_id' => $session['device_id'] === null ? null : (int) $session['device_id'],
+                'parent_version_id' => $head,
+                'message' => $details['message'] ?? null,
+                'source_request_id' => null,
+                'minecraft_version' => $details['minecraft_version'] ?? null,
+                'loader' => $details['loader'] ?? null,
+                'loader_version' => $details['loader_version'] ?? null,
+            ], $files)],
+        };
 
-            $pdo->prepare(
-                "INSERT INTO version_files (version_id, path, sha256, size, mtime_ms) VALUES $placeholders"
-            )->execute($params);
-        }
-
-        // Checked once the rows are in, so the total counts every blob this version newly holds, including one another
+        // Checked once the rows are in, so the total counts every blob this commit newly holds, including one another
         // user's upload put in the store. An excess rolls the whole commit back.
-        Quota::assertRoom((int) $ownerId, 0);
+        Quota::assertRoom($ownerId, 0);
 
-        $pdo->prepare('UPDATE instances SET latest_version_id = ? WHERE id = ?')->execute([$versionId, $instanceId]);
+        if (isset($result['version_id'])) {
+            $pdo->prepare('UPDATE instances SET latest_version_id = ? WHERE id = ?')
+                ->execute([$result['version_id'], $instanceId]);
+        }
 
         // The conditional update is the final guard: if it changes no row, another commit has already finished.
         $close = $pdo->prepare("UPDATE upload_sessions SET status = 'committed' WHERE id = ? AND status = 'open'");
@@ -236,12 +279,36 @@ final class Uploads
             throw new AuthException('upload_committed', 409);
         }
 
-        return Versions::find($versionId);
+        if (isset($result['version_id'])) {
+            return ['purpose' => $purpose, 'version' => Versions::find($result['version_id'])];
+        }
+
+        return ['purpose' => $purpose, 'change_request' => ChangeRequests::find($instanceId, $result['change_request_id'])];
     }
 
     /**
-     * The blobs this commit needs that are not proven stored by this session. A blob the owner's versions already hold is
-     * proven. Any other blob must be an object whose checksum and size match and whose last write carried this session's tag.
+     * Adds the session's blobs to the blobs table. A digest names one set of bytes, so a manifest that disagrees with the
+     * table about a blob's size is refused.
+     *
+     * @param array<string, int> $blobs
+     * @throws AuthException invalid_manifest (400)
+     */
+    private static function storeBlobs(PDO $pdo, array $blobs): void
+    {
+        $stored = Blobs::storedSizes(array_keys($blobs));
+        $insertBlob = $pdo->prepare('INSERT INTO blobs (sha256, size) VALUES (?, ?) ON DUPLICATE KEY UPDATE size = size');
+        foreach ($blobs as $sha256 => $size) {
+            if (!isset($stored[$sha256])) {
+                $insertBlob->execute([$sha256, $size]);
+            } elseif ($stored[$sha256] !== $size) {
+                throw new AuthException('invalid_manifest', 400);
+            }
+        }
+    }
+
+    /**
+     * The blobs this commit needs that are not proven stored by this session. A blob the owner already holds is proven.
+     * Any other blob must be an object whose checksum and size match and whose last write carried this session's tag.
      * The tag is what proves the client had the bytes: an object another user wrote has a different tag, however well it matches.
      *
      * @param array<string, int> $blobs
@@ -289,7 +356,7 @@ final class Uploads
     }
 
     /** @return list<array{path: string, sha256: string, size: int, mtime_ms: int}> */
-    private static function manifest(string $json): array
+    private static function decode(string $json): array
     {
         /** @var list<array{path: string, sha256: string, size: int, mtime_ms: int}> $files */
         $files = json_decode($json, true, 512, JSON_THROW_ON_ERROR);

@@ -28,6 +28,7 @@ final class SyncRouteTest extends DatabaseTestCase
     private const HOUR_LIMIT = 30;
     private const TWO_GIB = 2147483648;
     private const MTIME = 1700000000000;
+    private const GAME = ['minecraft_version' => '1.21.1', 'loader' => 'fabric', 'loader_version' => '0.16.5'];
 
     private static ?App $app = null;
 
@@ -542,10 +543,13 @@ final class SyncRouteTest extends DatabaseTestCase
         return $this->body($this->commit($instance, $started['upload_id'], $as))['version'];
     }
 
-    /** @param list<array<string, mixed>> $files */
-    private function beginUpload(int $instance, int $as, array $files, ?int $device = null): ResponseInterface
+    /**
+     * @param list<array<string, mixed>> $files
+     * @param array<string, mixed> $extra Fields to add to the body or override, such as the game fields or a message.
+     */
+    private function beginUpload(int $instance, int $as, array $files, ?int $device = null, array $extra = []): ResponseInterface
     {
-        $body = ['files' => $files];
+        $body = ['files' => $files, ...self::GAME, ...$extra];
         if ($device !== null) {
             $body['device_id'] = $device;
         }

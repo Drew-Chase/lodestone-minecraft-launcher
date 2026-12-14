@@ -96,7 +96,7 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `invalid_manifest` | 400 | A file list breaks a rule, the body is not JSON, or the body is larger than 64 MiB. |
 | `invalid_access` | 400 | A share's access is not `viewer` or `editor`. |
 | `invalid_share` | 400 | The share targets the caller. |
-| `forbidden` | 403 | The caller's role does not allow the action. A viewer may not upload or commit, and only the owner may share or delete. |
+| `forbidden` | 403 | The caller's role does not allow the action. A viewer may not upload, commit or propose; only the owner may share, delete or merge; only a request's author may update it, and only its author or the owner may close or reopen it. |
 | `plan_required` | 403 | The account's plan includes no storage. |
 | `sharing_not_allowed` | 403 | The owner's plan does not allow sharing. |
 | `storage_unavailable` | 503 | An R2 setting is missing, or the store cannot be reached. |
@@ -105,6 +105,18 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `upload_committed` | 409 | The upload session has already written its version. |
 | `share_limit_reached` | 409 | The owner's plan has no free shared-instance slot. |
 | `upload_expired` | 410 | The upload session is past its one hour. |
+| `invalid_minecraft_version` | 400 | `minecraft_version` is missing, or is not 1 to 32 letters, digits, dots, underscores, plus signs or hyphens starting with a letter or digit. |
+| `invalid_loader` | 400 | `loader` is not `vanilla`, `fabric`, `quilt`, `forge` or `neoforge`. |
+| `invalid_loader_version` | 400 | A loader other than `vanilla` has no valid `loader_version` (1 to 64 characters, like a Minecraft version), or `vanilla` has one. |
+| `invalid_message` | 400 | A version message is empty, white space only, over 500 characters, or has control characters other than line breaks and tabs. |
+| `invalid_title` | 400 | A change request title is not 1 to 120 characters, is white space only, or has control characters. |
+| `invalid_description` | 400 | A change request description is empty, over 10,000 characters, or has control characters other than line breaks and tabs. |
+| `invalid_comment` | 400 | A comment `body` is not 1 to 5,000 characters, or has control characters other than line breaks and tabs. |
+| `invalid_base_version` | 400 | `base_version_id` is missing, or is not null and not a version of this instance. |
+| `invalid_status` | 400 | The change request list was asked for a status other than `open`, `closed`, `merged` or `all`. |
+| `request_closed` | 409 | The change request is closed, so it cannot be updated or merged. Reopen it first. |
+| `request_merged` | 409 | The change request is merged and can no longer change. |
+| `stale_base` | 409 | The request was made on a version that is no longer the latest. Only fast-forward merges exist for now. |
 | `internal_error` | 500 | Unexpected failure. Details go to the server log only. |
 
 ## Endpoints
@@ -366,14 +378,22 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | GET | `/api/instances` | 200 `{"instances"}`: the caller's own and the shared ones |
 | GET | `/api/instances/{id}` | 200 `{"instance"}` |
 | DELETE | `/api/instances/{id}` | 204, owner only |
-| POST | `/api/instances/{id}/uploads` | 201 `{"upload_id", "expires_at", "reused", "uploads"}`; body `{"files", "device_id"?}` |
-| POST | `/api/instances/{id}/uploads/{uploadId}/commit` | 201 `{"version"}`, or 409 `upload_incomplete` with `"missing"` |
+| POST | `/api/instances/{id}/uploads` | 201 `{"upload_id", "expires_at", "reused", "uploads"}`; body `{"files", "minecraft_version", "loader", "loader_version", "message"?, "device_id"?}` |
+| POST | `/api/instances/{id}/uploads/{uploadId}/commit` | 201 `{"version"}` for a version, 201 `{"change_request"}` for a new request, 200 `{"change_request"}` for a request update; or 409 `upload_incomplete` with `"missing"` |
 | GET | `/api/instances/{id}/versions` | 200 `{"versions"}`, newest first, at most 100 |
 | GET | `/api/instances/{id}/versions/latest` | 200 `{"version", "files"}` |
 | GET | `/api/instances/{id}/versions/{versionId}` | 200 `{"version", "files"}` |
 | POST | `/api/instances/{id}/shares` | 201 for a new share, 200 for a changed access; body `{"username", "access"}` |
 | GET | `/api/instances/{id}/shares` | 200 `{"shares"}`, owner only |
 | DELETE | `/api/instances/{id}/shares/{username}` | 204, owner only |
+| POST | `/api/instances/{id}/change-requests` | 201 upload body, as for `/uploads`; body `{"title", "description"?, "base_version_id", "files", "minecraft_version", "loader", "loader_version", "device_id"?}`, owner or editor |
+| GET | `/api/instances/{id}/change-requests?status=` | 200 `{"change_requests"}`, newest first, at most 100; `status` is `open` (the default), `closed`, `merged` or `all` |
+| GET | `/api/instances/{id}/change-requests/{requestId}` | 200 `{"change_request", "files", "stale", "diff": {"base", "head"}, "comments"}` |
+| POST | `/api/instances/{id}/change-requests/{requestId}/uploads` | 201 upload body; body as for a new request, with `title` and `description` optional; the author only |
+| POST | `/api/instances/{id}/change-requests/{requestId}/comments` | 201 `{"comment"}`; body `{"body"}`, any role |
+| POST | `/api/instances/{id}/change-requests/{requestId}/close` | 200 `{"change_request"}`, the author or the owner |
+| POST | `/api/instances/{id}/change-requests/{requestId}/reopen` | 200 `{"change_request"}`, the author or the owner (an editor or the owner) |
+| POST | `/api/instances/{id}/change-requests/{requestId}/merge` | 201 `{"version", "change_request"}`, owner only |
 
 Roles: the owner has every right. An editor may upload, and those bytes count against the owner's allowance. A viewer may read. Any other account gets `404 not_found`, so the instance is not revealed.
 
@@ -393,9 +413,24 @@ Uploads:
 - Starting an upload is limited to 30 an hour per user. The limit counts only starts that pass the access checks.
 - Not built yet: removing blobs that no version refers to, and deleting expired sessions. Deleting an instance removes its versions, but its blobs stay in the store.
 
+Versions: a version object is `{"id", "created_at", "file_count", "total_bytes", "pushed_by", "minecraft_version", "loader", "loader_version", "parent_version_id", "message", "source_request_id"}`.
+- `pushed_by` is the username of the account that pushed it, or that merged the request it came from.
+- `minecraft_version`, `loader` and `loader_version` are the game the version runs on, so a mirror can install it before it applies a pull. `loader` is `vanilla`, `fabric`, `quilt`, `forge` or `neoforge`, and `loader_version` is null for `vanilla`. Every upload must send them.
+- `parent_version_id` is the instance's latest version when this one was written (null for the first). `message` is the optional upload message, or a merged request's title. `source_request_id` is the merged change request, or null for a direct push.
+- Versions written before these fields existed return them as null.
+
+Change requests: an owner or editor proposes a full snapshot of the instance, made on top of `base_version_id`, and the owner merges it into the main line.
+- A proposal is an upload. Creating a request, or sending a request a new proposal, begins an upload session exactly as `/uploads` does: the same manifest rules, presigned PUTs, start limit and uploader's plan. Committing that session through `/uploads/{uploadId}/commit` writes the request (or replaces its files, base and game), not a version.
+- `base_version_id` is a version of this instance, or null for an instance with no version yet.
+- A request object is `{"id", "title", "description", "status", "author": {"username"}, "base_version_id", "minecraft_version", "loader", "loader_version", "file_count", "total_bytes", "merged_version_id", "created_at", "updated_at", "closed_at", "merged_at"}`. `status` is `open`, `closed` or `merged`.
+- The detail lists the request's files with presigned GETs, like a version. `diff.base` is what the request changes against its base, and `diff.head` against the current latest version, or null while the base is still the latest (`"stale": false`). Each side lists `added`, `changed` and `removed`, each a path-sorted list of `{path, sha256, size}`. Comments are `{"id", "author": {"username"}, "body", "created_at", "updated_at"}`, oldest first.
+- Every role may read and comment. Only the author may send a new proposal, and only while the request is open. The author or the owner may close or reopen; reopening needs an editor's or owner's role. Closing a closed request, or reopening an open one, changes nothing. A merged request stays merged.
+- Merging is the owner's. A request whose base is still the latest version merges as a fast-forward: one new version with the request's files and game, `parent_version_id` the old latest, `source_request_id` the request and `message` its title. The merge locks the instance, then the owner, then the request, like a commit. A request made on an older version answers `409 stale_base` until the three-way merge is built.
+- While a request is open its blobs count against the owner's allowance, and an upload by the owner of the same bytes reuses them. A closed request's blobs stop counting. Not built yet: removing a closed request's files after 14 days.
+
 Downloads: each file in a version gets a presigned GET valid for 900 seconds. The download saves under the file's name.
 
-Quota: an owner's used bytes are the distinct blobs that any version of an instance they own refers to. Sizes are decimal: 100 GB is 100,000,000,000 bytes. The allowances come from the plan, as in the billing section.
+Quota: an owner's used bytes are the distinct blobs that any version of an instance they own refers to, and those of open change requests on them. Sizes are decimal: 100 GB is 100,000,000,000 bytes. The allowances come from the plan, as in the billing section.
 
 Sharing: the owner shares an instance with an accepted friend as `viewer` or `editor`.
 - A grant needs an accepted friendship, or the answer is `404 not_found`.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\Sync;
 
 use app\Auth\AuthException;
+use PDO;
 
 /**
  * Checks an upload manifest, the list of files an instance version holds. Every failure is invalid_manifest (400),
@@ -23,6 +24,9 @@ final class Manifest
     public const MAX_BODY_BYTES = 67108864;
 
     private const SHA256_PATTERN = '/^[0-9a-f]{64}$/D';
+
+    /** Rows per INSERT when a manifest is written. */
+    private const INSERT_CHUNK = 500;
 
     private function __construct()
     {
@@ -84,6 +88,26 @@ final class Manifest
     public static function totalBytes(array $files): int
     {
         return (int) array_sum(array_column($files, 'size'));
+    }
+
+    /**
+     * Writes a manifest's rows into version_files or change_request_files, in chunks of INSERT_CHUNK.
+     *
+     * @param 'version_files'|'change_request_files' $table
+     * @param 'version_id'|'request_id' $owner The column that names the version or request.
+     * @param list<array{path: string, sha256: string, size: int, mtime_ms: int}> $files
+     */
+    public static function insertFiles(PDO $pdo, string $table, string $owner, int $ownerId, array $files): void
+    {
+        foreach (array_chunk($files, self::INSERT_CHUNK) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)'));
+            $params = [];
+            foreach ($chunk as $file) {
+                array_push($params, $ownerId, $file['path'], $file['sha256'], $file['size'], $file['mtime_ms']);
+            }
+
+            $pdo->prepare("INSERT INTO $table ($owner, path, sha256, size, mtime_ms) VALUES $placeholders")->execute($params);
+        }
     }
 
     /**

@@ -15,7 +15,10 @@ final class Instances
 
     private const COLUMNS = 'i.id, i.name, i.created_at, i.owner_id, o.username AS owner_username,
             v.id AS version_id, v.created_at AS version_created_at, v.file_count AS version_file_count,
-            v.total_bytes AS version_total_bytes, p.username AS version_pusher';
+            v.total_bytes AS version_total_bytes, v.minecraft_version AS version_minecraft_version,
+            v.loader AS version_loader, v.loader_version AS version_loader_version,
+            v.parent_version_id AS version_parent_version_id, v.message AS version_message,
+            v.source_request_id AS version_source_request_id, p.username AS version_pusher';
 
     private const FROM = 'FROM instances i
         JOIN users o ON o.id = i.owner_id
@@ -129,16 +132,7 @@ final class Instances
      */
     private static function present(array $row, string $role): array
     {
-        $latest = null;
-        if ($row['version_id'] !== null) {
-            $latest = Versions::summary(
-                (int) $row['version_id'],
-                (string) $row['version_created_at'],
-                (int) $row['version_file_count'],
-                (int) $row['version_total_bytes'],
-                $row['version_pusher'] === null ? null : (string) $row['version_pusher'],
-            );
-        }
+        $latest = $row['version_id'] === null ? null : Versions::summary($row, 'version_');
 
         return [
             'id' => (int) $row['id'],
