@@ -17,22 +17,16 @@ pub fn prepare() {
     app::paths::use_saved_folders();
 }
 
-/// Picks the window's present mode before iced reads it: mailbox where vsync's frame queue makes the window trail the
-/// pointer and mailbox is known to work (NVIDIA under Wayland, see `app/present_mode.rs`). Returns whether it chose mailbox.
+/// Picks the window's present mode before iced reads it: the one Settings › Advanced saved, or for Automatic, vsync, or
+/// mailbox where vsync's frame queue makes the window trail the pointer (NVIDIA under Wayland). See `app/present_mode/`. It
+/// reads the saved preferences, so call it after [`prepare`].
 ///
 /// # Safety
 ///
-/// It may write the process environment, so no other thread may run yet: call it first in `main`.
-pub unsafe fn choose_present_mode() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        // SAFETY: the caller guarantees that this thread is the only one.
-        unsafe { app::present_mode::apply() }
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+/// It may write the process environment, so no other thread may run yet: call it in `main` before logging starts.
+pub unsafe fn choose_present_mode() {
+    // SAFETY: the caller guarantees that this thread is the only one.
+    unsafe { app::present_mode::choose() }
 }
 
 pub fn run() -> Result<()> {
@@ -40,6 +34,8 @@ pub fn run() -> Result<()> {
     if app::single_instance::hand_over() {
         return Ok(());
     }
+    // This launcher opens the window, so the present mode's trial starts here (see `app/present_mode/`).
+    app::present_mode::begin();
     if let Some(portable) = app::portable::launch() {
         info!("Starting the portable launcher for {}", portable.manifest.name);
     }

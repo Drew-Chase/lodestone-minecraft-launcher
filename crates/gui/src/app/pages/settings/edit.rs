@@ -1,6 +1,7 @@
 //! The changes the Settings tabs make to the draft's values. A launch default changes through [`LaunchChange`] instead.
 
 use crate::app::preferences::{DownloadMirror, HeroRule, SettingsValues, SourceOrder, StartupPage};
+use crate::app::present_mode::PresentMode;
 use crate::app::theme::{Accent, SurfaceTheme};
 
 /// One change to a setting. The tabs emit these, and the draft writes each one into its copy.
@@ -64,6 +65,8 @@ pub enum Edit {
     HardwareAccess(bool),
     /// Whether the Mods tab asks Modgrade about each mod.
     ModgradeChecks(bool),
+    /// How the window hands its frames to the display, from the next start.
+    PresentMode(PresentMode),
 }
 
 impl Edit {
@@ -99,6 +102,7 @@ impl Edit {
             Edit::NetworkAccess(on) => values.privacy.network_access = on,
             Edit::HardwareAccess(on) => values.privacy.hardware_access = on,
             Edit::ModgradeChecks(on) => values.privacy.modgrade_checks = on,
+            Edit::PresentMode(mode) => values.advanced.present_mode = mode,
         }
     }
 }

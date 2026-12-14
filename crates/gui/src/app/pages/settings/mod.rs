@@ -1,10 +1,11 @@
-//! Settings: the launcher's preferences, in six sections on one scrolling page.
+//! Settings: the launcher's preferences, in seven sections on one scrolling page.
 //!
 //! The sections edit a [`Draft`] of [`SettingsValues`]. The sidebar lights the section at the top of the page, and presses
 //! scroll to a section. Save changes commits the draft, and the root applies and saves the values. Reset throws the edits
 //! away. The launch defaults in the draft are the ones every instance inherits until it overrides one.
 
 pub mod accounts;
+mod advanced;
 mod appearance;
 mod draft;
 mod edit;
@@ -133,11 +134,20 @@ pub enum Tab {
     Appearance,
     Network,
     Privacy,
+    Advanced,
 }
 
 impl Tab {
     /// Every tab, in sidebar order.
-    pub const ALL: [Tab; 6] = [Tab::General, Tab::Accounts, Tab::JavaMemory, Tab::Appearance, Tab::Network, Tab::Privacy];
+    pub const ALL: [Tab; 7] = [
+        Tab::General,
+        Tab::Accounts,
+        Tab::JavaMemory,
+        Tab::Appearance,
+        Tab::Network,
+        Tab::Privacy,
+        Tab::Advanced,
+    ];
 
     /// The tab's name: its sidebar label and its heading.
     pub(super) fn title_key(self) -> &'static str {
@@ -148,6 +158,7 @@ impl Tab {
             Tab::Appearance => "settings.appearance.title",
             Tab::Network => "settings.network.title",
             Tab::Privacy => "settings.privacy.title",
+            Tab::Advanced => "settings.advanced.title",
         }
     }
 
@@ -160,6 +171,7 @@ impl Tab {
             Tab::Appearance => "settings.appearance.subtitle",
             Tab::Network => "settings.network.subtitle",
             Tab::Privacy => "settings.privacy.subtitle",
+            Tab::Advanced => "settings.advanced.subtitle",
         }
     }
 
@@ -172,6 +184,7 @@ impl Tab {
             Tab::Appearance => Icon::lucide().image(),
             Tab::Network => Icon::lucide().globe(),
             Tab::Privacy => Icon::lucide().lock(),
+            Tab::Advanced => Icon::lucide().sliders_horizontal(),
         }
     }
 
@@ -184,6 +197,7 @@ impl Tab {
             Tab::Appearance => "settings-appearance",
             Tab::Network => "settings-network",
             Tab::Privacy => "settings-privacy",
+            Tab::Advanced => "settings-advanced",
         })
     }
 }
@@ -433,6 +447,7 @@ impl Settings {
             block(Tab::Appearance, appearance::view(self.draft.current(), &self.custom_hex)),
             block(Tab::Network, network::view(self.draft.current(), meter, connected)),
             block(Tab::Privacy, privacy::view(self.draft.current())),
+            block(Tab::Advanced, advanced::view(self.draft.current())),
         ]
         .spacing(40)
         .width(Fill);

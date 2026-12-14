@@ -38,7 +38,6 @@ pub mod paths;
 pub mod perf;
 pub mod portable;
 mod preferences;
-#[cfg(target_os = "linux")]
 pub(crate) mod present_mode;
 mod resource;
 mod retention;

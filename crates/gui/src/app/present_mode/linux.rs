@@ -1,21 +1,17 @@
-//! The present mode the window draws with on Linux.
+//! What Automatic picks on Linux: mailbox for a Wayland window drawn by NVIDIA's Vulkan driver.
 //!
-//! iced presents with vsync (`AutoVsync`, which is FIFO). On NVIDIA's driver under Wayland the FIFO queue holds finished
-//! frames, so what the window shows trails the pointer by a few frames: a row's hover highlight follows the mouse late.
-//! Mailbox replaces the queued frame with the newest one and keeps vsync, and it fixes that lag.
-//!
-//! iced_wgpu 0.14 hands the mode to wgpu as it is (`window/compositor.rs::configure_surface`), with no fallback, and a
-//! surface that does not offer mailbox fails there. wgpu's GL backend does not offer it. So mailbox is chosen only where it
-//! is known to work: a Wayland window, the NVIDIA driver loaded, and NVIDIA's Vulkan driver installed, so wgpu picks
-//! Vulkan. The choice goes through iced's own `ICED_PRESENT_MODE` variable, which the compositor reads when the window
-//! opens. A user who sets that variable, or picks a backend with `WGPU_BACKEND`, keeps their choice:
-//! `ICED_PRESENT_MODE=vsync` restores iced's default.
+//! On NVIDIA's driver under Wayland the FIFO queue holds finished frames, so what the window shows trails the pointer by a
+//! few frames: a row's hover highlight follows the mouse late. Mailbox replaces the queued frame with the newest one and keeps
+//! vsync, and it fixes that lag. wgpu's GL backend does not offer mailbox, and a surface without it fails (see the parent
+//! module), so mailbox is chosen only where it is known to work: a Wayland window, the NVIDIA driver loaded, and NVIDIA's
+//! Vulkan driver installed, so wgpu picks Vulkan. A backend the user picks with `WGPU_BACKEND` may not offer it, so that
+//! keeps the default too.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-/// The variable iced_wgpu reads the present mode from.
-const PRESENT_MODE_VAR: &str = "ICED_PRESENT_MODE";
+use super::ENV_VAR as PRESENT_MODE_VAR;
+
 /// The variable wgpu reads the backends from.
 const BACKEND_VAR: &str = "WGPU_BACKEND";
 /// Loaded while the NVIDIA kernel driver runs, for the proprietary and the open modules alike. Nouveau does not load it.
@@ -54,20 +50,6 @@ pub fn probe() -> Probe {
         nvidia: Path::new(NVIDIA_MODULE).exists(),
         nvidia_vulkan: nvidia_vulkan_installed(),
     }
-}
-
-/// Sets `ICED_PRESENT_MODE=mailbox` when [`wants_mailbox`] says so, and returns whether it did.
-///
-/// # Safety
-///
-/// It writes the process environment, so no other thread may run yet: call it first in `main`.
-pub unsafe fn apply() -> bool {
-    let mailbox = wants_mailbox(probe());
-    if mailbox {
-        // SAFETY: the caller guarantees that this thread is the only one.
-        unsafe { std::env::set_var(PRESENT_MODE_VAR, "mailbox") };
-    }
-    mailbox
 }
 
 /// Whether a variable's value counts as set: present and not empty, as winit reads the Wayland variables.
@@ -118,5 +100,5 @@ pub fn is_nvidia_icd(name: &OsStr) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../tests/app/present_mode.rs"]
+#[path = "../../../tests/app/present_mode/linux.rs"]
 mod tests;

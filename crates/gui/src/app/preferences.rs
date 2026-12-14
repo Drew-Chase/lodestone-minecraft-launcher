@@ -15,6 +15,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::app::launch_settings::LaunchDefaults;
+use crate::app::present_mode::PresentMode;
 use crate::app::theme::{Accent, SurfaceTheme};
 
 /// The saved choices. A field that is missing from the file takes its default.
@@ -160,6 +161,7 @@ pub struct SettingsValues {
     pub appearance: Appearance,
     pub network: Network,
     pub privacy: Privacy,
+    pub advanced: Advanced,
 }
 
 /// The files an install fetches at once when the setting has never been changed.
@@ -183,6 +185,7 @@ impl Default for SettingsValues {
             appearance: Appearance::default(),
             network: Network::default(),
             privacy: Privacy::default(),
+            advanced: Advanced::default(),
         }
     }
 }
@@ -369,6 +372,15 @@ impl Default for Privacy {
             modgrade_checks: true,
         }
     }
+}
+
+/// Settings for troubleshooting the launcher itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Advanced {
+    /// How the window hands its frames to the display. It is read once, before the window opens, so a change takes effect at
+    /// the next start (see `present_mode`).
+    pub present_mode: PresentMode,
 }
 
 /// `<config_dir>/lodestone/preferences.json`.

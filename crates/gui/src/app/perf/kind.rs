@@ -12,6 +12,7 @@ pub fn message_kind(message: &LodestoneAppMessage) -> &'static str {
     use LodestoneAppMessage as M;
     match message {
         M::FocusRequested => "update.FocusRequested",
+        M::PresentModeWorks => "update.PresentModeWorks",
         M::WindowCreation(_) => "update.WindowCreation",
         M::WindowStartResize(_) => "update.WindowStartResize",
         M::WindowSizeChanged(..) => "update.WindowSizeChanged",

@@ -532,6 +532,11 @@ impl LodestoneLauncher {
             // A close asked for by the window, or by the titlebar: a running game is asked about first.
             LodestoneAppMessage::CloseRequested(_) => self.close_requested(),
             LodestoneAppMessage::CloseAnswered(close) => self.close_answered(close),
+            // The window opened with the trial's present mode, so the marker goes, off the UI thread.
+            LodestoneAppMessage::PresentModeWorks => Task::future(async {
+                let _ = tokio::task::spawn_blocking(super::present_mode::window_opened).await;
+            })
+            .discard(),
             LodestoneAppMessage::FocusRequested => match self.id {
                 Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
                 None => Task::none(),

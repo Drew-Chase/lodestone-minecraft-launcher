@@ -41,6 +41,7 @@ impl LodestoneLauncher {
             // A close is asked for here, so a running game can be asked about before the launcher goes.
             window::close_requests().map(LodestoneAppMessage::CloseRequested),
             self.playtime_subscription(),
+            present_mode_subscription(),
         ])
     }
 
@@ -170,6 +171,16 @@ impl LodestoneLauncher {
             iced::Event::Window(window::Event::Moved(position)) => Some(LodestoneAppMessage::WindowMoved(position)),
             _ => None,
         }
+    }
+}
+
+/// The window's opening, while a present mode trial waits for it: the window opening proves the driver offers the mode. See
+/// `present_mode`.
+fn present_mode_subscription() -> Subscription<LodestoneAppMessage> {
+    if super::present_mode::trial_pending() {
+        window::open_events().map(|_| LodestoneAppMessage::PresentModeWorks)
+    } else {
+        Subscription::none()
     }
 }
 
