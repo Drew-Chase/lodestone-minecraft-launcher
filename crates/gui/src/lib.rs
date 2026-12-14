@@ -17,6 +17,24 @@ pub fn prepare() {
     app::paths::use_saved_folders();
 }
 
+/// Picks the window's present mode before iced reads it: mailbox where vsync's frame queue makes the window trail the
+/// pointer and mailbox is known to work (NVIDIA under Wayland, see `app/present_mode.rs`). Returns whether it chose mailbox.
+///
+/// # Safety
+///
+/// It may write the process environment, so no other thread may run yet: call it first in `main`.
+pub unsafe fn choose_present_mode() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: the caller guarantees that this thread is the only one.
+        unsafe { app::present_mode::apply() }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 pub fn run() -> Result<()> {
     // A launcher already running is shown instead, so this one stops before it opens a window.
     if app::single_instance::hand_over() {
