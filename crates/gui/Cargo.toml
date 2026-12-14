@@ -51,6 +51,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "1"
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+# The Lodestone sign-in keeps its refresh token in the OS keyring: Credential Manager, the Keychain, or the Secret Service
+# over zbus (pure Rust, so Linux builds need no libdbus).
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 iced = { version = "0.14", default-features = false, features = ["canvas", "advanced", "svg", "lazy", "sipper", "advanced-shaping", "web-colors", "crisp", "wgpu", "thread-pool", "tokio", "image", "x11", "wayland", "markdown"] }
 iced_borderless_window_resize_handle_widget = { version = "0.1" }
 iced_color_extension = {version = "0.1.1"}

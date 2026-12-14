@@ -130,6 +130,8 @@ impl LodestoneLauncher {
         }
         // The account that plays by default enters the launcher at once. A Microsoft sign-in is restored in the background.
         tasks.push(app.restore_at_boot());
+        // The Lodestone sign-in kept in the keyring, read off the UI thread and checked in the background.
+        tasks.push(super::lodestone_account::LodestoneAccount::restore().map(LodestoneAppMessage::LodestoneAccount));
         // First auth-services probe shortly after boot; the subscription
         // keeps it going every 15s.
         tasks.push(Task::perform(

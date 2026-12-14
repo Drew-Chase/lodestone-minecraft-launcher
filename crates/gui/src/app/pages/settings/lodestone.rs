@@ -9,12 +9,12 @@ use super::{Message, card};
 use crate::app::components::TextButton;
 use crate::app::components::button::Variant;
 use crate::app::lang;
-use crate::app::lodestone_account::{Action, Failure, State};
+use crate::app::lodestone_account::{Action, Failure, LodestoneAccount, State};
 use crate::app::theme::{color, fonts};
 
-/// The card for `state`.
-pub fn view(state: &State) -> Element<'_, Message> {
-    let body: Element<'_, Message> = match state {
+/// The card for the Lodestone account.
+pub fn view(account: &LodestoneAccount) -> Element<'_, Message> {
+    let body: Element<'_, Message> = match account.state() {
         State::SignedOut => signed_out(),
         State::Starting => muted(lang::t("settings.lodestone.starting")),
         State::Waiting {
@@ -22,7 +22,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         } => waiting(user_code, verification_uri),
         State::SignedIn { user, device, .. } => {
             let name = user.username.as_deref().or(user.display_name.as_deref()).unwrap_or(user.email.as_str());
-            signed_in(name, &device.name)
+            signed_in(name, &device.name, account.keyring_unavailable())
         }
         State::Failed(failure) => failed(failure),
     };
@@ -64,12 +64,16 @@ fn waiting<'a>(user_code: &'a str, verification_uri: &'a str) -> Element<'a, Mes
 }
 
 /// Signed in: the account's name, this computer's device name, and Sign out.
-fn signed_in<'a>(name: &'a str, device: &'a str) -> Element<'a, Message> {
-    let details = column![
+/// Without a keyring, a note that the sign-in lasts until the launcher closes.
+fn signed_in<'a>(name: &'a str, device: &'a str, no_keyring: bool) -> Element<'a, Message> {
+    let mut details = column![
         text(name).size(15).font(fonts::Inter::SEMI_BOLD).color(color::text_headline()),
         muted(lang::t_with("settings.lodestone.device", &[("device", device)])),
     ]
     .spacing(4);
+    if no_keyring {
+        details = details.push(muted(lang::t("settings.lodestone.no_keyring")));
+    }
     row![
         container_fill(details.into()),
         TextButton::labeled_icon(Icon::lucide().log_out(), lang::t("settings.lodestone.sign_out"), Variant::Ghost)

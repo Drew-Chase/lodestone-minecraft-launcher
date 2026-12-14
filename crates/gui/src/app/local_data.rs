@@ -64,8 +64,10 @@ impl LodestoneLauncher {
         self.setup_finished = false;
         self.setup = crate::app::pages::setup::Setup::default();
         let save = self.save_credentials();
+        // The Lodestone sign-in goes too: its keyring entry is removed and the session ended on the server.
+        let lodestone = self.lodestone.clear().map(LodestoneAppMessage::LodestoneAccount);
         let page = self.signed_out_page();
-        Task::batch([remove_preferences, save, self.navigate(page)])
+        Task::batch([remove_preferences, save, lodestone, self.navigate(page)])
     }
 }
 

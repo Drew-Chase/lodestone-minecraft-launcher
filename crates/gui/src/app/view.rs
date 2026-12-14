@@ -446,7 +446,7 @@ impl LodestoneLauncher {
                     crate::app::pages::settings::accounts::Accounts {
                         credentials: &self.credentials,
                         faces: &self.account_faces,
-                        lodestone: self.lodestone.state(),
+                        lodestone: &self.lodestone,
                     },
                     self.updater.installs(),
                     self.window_size,

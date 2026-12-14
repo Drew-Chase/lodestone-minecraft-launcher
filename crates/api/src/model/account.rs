@@ -1,9 +1,9 @@
 //! The account: its user record, its launcher devices and its signed-in sessions.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The signed-in account.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct User {
     pub id: u64,
     pub email: String,

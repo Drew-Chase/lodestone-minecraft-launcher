@@ -1,33 +1,38 @@
 //! The Lodestone account: the launcher's sign-in to the Lodestone website, by device code.
 //!
 //! Sign in starts a device sign-in, shows its code, opens the website's approval page, and polls until the person approves
-//! it there, denies it, or the code runs out. The poll runs as a sipper on its own task, so the UI thread never waits on the
-//! network, and Cancel aborts it. The session lives in memory only: nothing here writes a token to disk.
+//! it there, denies it, or the code runs out ([`sign_in`]). The poll runs as a sipper on its own task, so the UI thread
+//! never waits on the network, and Cancel aborts it.
 //!
-//! What each poll answer means is the pure [`next_step`], and the state each message leaves is [`LodestoneAccount::update`].
+//! The approved session goes to [`tokens::TokenSource`], which hands out access tokens and refreshes one at a time, and
+//! its refresh token to the OS keyring ([`keyring`]). A launcher that starts with a kept session shows the account at once
+//! and refreshes in the background; if the API has ended the session, the card says so and offers a new sign-in.
+//!
+//! Known gap: a crash between the API rotating the refresh token and the keyring write keeps the old token, and the next
+//! start is signed out.
 
-use std::time::{Duration, Instant};
+pub mod keyring;
+pub mod sign_in;
+pub mod tokens;
 
 use iced::Task;
 use iced::task::Handle;
-use lodestone_api::model::{DeviceCode, DeviceGrant, DeviceInfo, GrantedDevice, Session, User};
-use lodestone_api::{Client, DevicePoll, Error, ErrorCode};
-use sipper::{Sender as ProgressSender, Sipper, sipper};
+use lodestone_api::Error;
+use lodestone_api::model::{DeviceGrant, GrantedDevice, User};
 use tracing::{info, warn};
 
+pub use self::keyring::{KeyringError, Stored};
+pub use self::sign_in::*;
+pub use self::tokens::{TokenError, TokenSource};
 use crate::app::lang;
 
 /// How the launcher names itself to the API.
 const USER_AGENT: &str = concat!("lodestone_launcher/", env!("CARGO_PKG_VERSION"));
 
-/// The device name used when the computer's name cannot be read.
-const FALLBACK_DEVICE_NAME: &str = "Lodestone";
-
-/// The website page that lists the account's devices, where one can be removed.
-const DEVICES_PATH: &str = "/dashboard/devices";
-
-/// The public website, for when neither the code's page nor the API address names an origin.
-const FALLBACK_SITE: &str = "https://lodestonelauncher.com";
+/// How the launcher names itself to the API, for the other jobs that call it.
+pub fn user_agent() -> &'static str {
+    USER_AGENT
+}
 
 /// Where the Lodestone sign-in stands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,13 +48,9 @@ pub enum State {
         verification_uri: String,
         verification_uri_complete: String,
     },
-    /// The sign-in was approved. The session is kept in memory only.
-    SignedIn {
-        user: Box<User>,
-        device: GrantedDevice,
-        session: Box<Session>,
-    },
-    /// The sign-in ended without a session.
+    /// An account is signed in. Its tokens are in the [`TokenSource`].
+    SignedIn { user: Box<User>, device: GrantedDevice },
+    /// The sign-in ended without a session, or the API ended the session.
     Failed(Failure),
 }
 
@@ -64,6 +65,8 @@ pub enum Failure {
     DeviceLimit { devices_page: String },
     /// The API could not be reached to start the sign-in.
     Unreachable,
+    /// The API ended a session that was signed in: its refresh token was revoked, reused or expired.
+    SessionEnded,
     /// Anything else, with the API's code or the error, for the line shown and the log.
     Other(String),
 }
@@ -76,6 +79,7 @@ impl Failure {
             Failure::Denied => lang::t("settings.lodestone.failed.denied").to_owned(),
             Failure::DeviceLimit { .. } => lang::t("settings.lodestone.failed.device_limit").to_owned(),
             Failure::Unreachable => lang::t("settings.lodestone.failed.unreachable").to_owned(),
+            Failure::SessionEnded => lang::t("settings.lodestone.failed.session_ended").to_owned(),
             Failure::Other(error) => lang::t_with("settings.lodestone.failed.other", &[("error", error.as_str())]),
         }
     }
@@ -86,24 +90,6 @@ impl Failure {
             Error::Network(_) => Failure::Unreachable,
             Error::Api { code, .. } => Failure::Other(code.to_string()),
             Error::Body(error) => Failure::Other(error.to_string()),
-        }
-    }
-}
-
-/// What the code shown while the poll runs carries: the code, and the pages that approve it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prompt {
-    pub user_code: String,
-    pub verification_uri: String,
-    pub verification_uri_complete: String,
-}
-
-impl Prompt {
-    fn of(code: &DeviceCode) -> Self {
-        Self {
-            user_code: code.user_code.clone(),
-            verification_uri: code.verification_uri.clone(),
-            verification_uri_complete: code.verification_uri_complete.clone(),
         }
     }
 }
@@ -125,7 +111,7 @@ pub enum Action {
     OpenDevicesPage,
 }
 
-/// The Lodestone account's messages: the card's actions, and what the sign-in task reports.
+/// The Lodestone account's messages: the card's actions, and what the sign-in, the keyring and the tokens report.
 #[derive(Debug, Clone)]
 pub enum Message {
     Action(Action),
@@ -139,9 +125,28 @@ pub enum Message {
         generation: u64,
         result: Result<Box<DeviceGrant>, Failure>,
     },
+    /// What the keyring held at startup.
+    Restored(Result<Option<Box<Stored>>, KeyringError>),
+    /// The first refresh of a kept session answered, with the account as the API sees it.
+    Validated(Result<Box<User>, TokenError>),
+    /// A new session was written to the keyring, or could not be.
+    Kept(Result<(), KeyringError>),
+    /// A background job found the session ended (a [`TokenError::SignedOut`]).
+    SessionEnded,
 }
 
-/// The Lodestone account's state in the root: where the sign-in stands, and the task polling for it.
+/// Whether the keyring keeps the sign-in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum KeyringStatus {
+    /// Not tried yet.
+    #[default]
+    Unknown,
+    Working,
+    /// No keyring could be used, so the sign-in lasts until the launcher closes.
+    Unavailable,
+}
+
+/// The Lodestone account's state in the root: where the sign-in stands, the task polling for it, and the tokens.
 #[derive(Debug, Default)]
 pub struct LodestoneAccount {
     state: State,
@@ -149,12 +154,47 @@ pub struct LodestoneAccount {
     generation: u64,
     /// The sign-in task under way, which Cancel aborts.
     running: Option<Handle>,
+    tokens: TokenSource,
+    keyring: KeyringStatus,
 }
 
 impl LodestoneAccount {
     /// Where the sign-in stands, for the card.
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    /// True when no keyring could keep the sign-in, for the card's note.
+    pub fn keyring_unavailable(&self) -> bool {
+        self.keyring == KeyringStatus::Unavailable
+    }
+
+    /// The tokens, for a job that calls the API as the account.
+    #[allow(dead_code, reason = "the push engine takes it once roadmap 3.6 wires it to the instance page")]
+    pub fn tokens(&self) -> TokenSource {
+        self.tokens.clone()
+    }
+
+    /// Reads the session an earlier run kept, off the UI thread. Startup calls this once.
+    pub fn restore() -> Task<Message> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(keyring::load)
+                    .await
+                    .unwrap_or_else(|error| Err(KeyringError::Unavailable(error.to_string())))
+                    .map(|stored| stored.map(Box::new))
+            },
+            Message::Restored,
+        )
+    }
+
+    /// Signs out whatever the state, for Clear local data: stops a sign-in under way, forgets the session and its keyring
+    /// entry, and ends it on the server.
+    pub fn clear(&mut self) -> Task<Message> {
+        self.stop();
+        self.state = State::SignedOut;
+        let tokens = self.tokens.clone();
+        Task::future(async move { tokens.sign_out().await }).discard()
     }
 
     /// Applies a message and returns the work it starts.
@@ -171,28 +211,106 @@ impl LodestoneAccount {
                 }
                 Task::none()
             }
-            Message::Finished { generation, result } => {
-                if generation != self.generation {
-                    return Task::none();
-                }
-                self.running = None;
-                self.state = match result {
-                    Ok(grant) => {
-                        let DeviceGrant { session, device } = *grant;
-                        info!("Signed in to Lodestone on device {}", device.id);
-                        State::SignedIn {
-                            user: Box::new(session.user.clone()),
-                            device,
-                            session: Box::new(session),
+            Message::Finished { generation, result } => self.finished(generation, result),
+            Message::Restored(result) => self.restored(result),
+            Message::Validated(result) => {
+                match result {
+                    Ok(user) => {
+                        if let State::SignedIn { user: shown, .. } = &mut self.state {
+                            *shown = user;
                         }
                     }
-                    Err(failure) => {
-                        warn!("The Lodestone sign-in ended: {failure:?}");
-                        State::Failed(failure)
+                    Err(TokenError::SignedOut) => self.session_ended(),
+                    Err(error) => warn!("The kept Lodestone session could not be checked: {error:?}"),
+                }
+                Task::none()
+            }
+            Message::Kept(result) => {
+                self.keyring = match result {
+                    Ok(()) => KeyringStatus::Working,
+                    Err(error) => {
+                        warn!("The Lodestone session is kept in memory only: {error}");
+                        KeyringStatus::Unavailable
                     }
                 };
                 Task::none()
             }
+            Message::SessionEnded => {
+                self.session_ended();
+                Task::none()
+            }
+        }
+    }
+
+    fn finished(&mut self, generation: u64, result: Result<Box<DeviceGrant>, Failure>) -> Task<Message> {
+        if generation != self.generation {
+            return Task::none();
+        }
+        self.running = None;
+        match result {
+            Ok(grant) => {
+                let DeviceGrant { session, device } = *grant;
+                info!("Signed in to Lodestone on device {}", device.id);
+                self.state = State::SignedIn {
+                    user: Box::new(session.user.clone()),
+                    device: device.clone(),
+                };
+                let tokens = self.tokens.clone();
+                Task::perform(async move { tokens.begin(session, device).await }, Message::Kept)
+            }
+            Err(failure) => {
+                warn!("The Lodestone sign-in ended: {failure:?}");
+                self.state = State::Failed(failure);
+                Task::none()
+            }
+        }
+    }
+
+    /// Shows a kept session at once and checks it in the background. A session kept while a sign-in has since started is
+    /// left for that sign-in to replace.
+    fn restored(&mut self, result: Result<Option<Box<Stored>>, KeyringError>) -> Task<Message> {
+        let stored = match result {
+            Ok(stored) => {
+                self.keyring = KeyringStatus::Working;
+                stored
+            }
+            Err(KeyringError::Unavailable(error)) => {
+                warn!("No keyring keeps the Lodestone sign-in: {error}");
+                self.keyring = KeyringStatus::Unavailable;
+                None
+            }
+            Err(error @ KeyringError::Unreadable(_)) => {
+                warn!("Ignoring the kept Lodestone session: {error}");
+                self.keyring = KeyringStatus::Working;
+                None
+            }
+        };
+        let Some(stored) = stored else {
+            return Task::none();
+        };
+        if self.state != State::SignedOut {
+            return Task::none();
+        }
+        info!("Restoring the Lodestone sign-in on device {}", stored.device.id);
+        self.state = State::SignedIn {
+            user: Box::new(stored.user.clone()),
+            device: stored.device.clone(),
+        };
+        let tokens = self.tokens.clone();
+        Task::perform(
+            async move {
+                tokens.restore(*stored).await;
+                tokens.refresh_now().await.map(Box::new)
+            },
+            Message::Validated,
+        )
+    }
+
+    /// The API ended the session. The tokens are already forgotten; the card says why the account is gone.
+    fn session_ended(&mut self) {
+        if matches!(self.state, State::SignedIn { .. }) {
+            info!("The Lodestone session ended; signing out");
+            self.state = State::Failed(Failure::SessionEnded);
         }
     }
 
@@ -243,24 +361,15 @@ impl LodestoneAccount {
         task
     }
 
-    /// Forgets the session at once, and ends it on the server in the background. A failed logout is only logged: the
-    /// session's tokens are gone from the launcher either way.
+    /// Forgets the session at once, and in the background removes it from the keyring and ends it on the server.
     fn sign_out(&mut self) -> Task<Message> {
         if !matches!(self.state, State::SignedIn { .. }) {
             return Task::none();
         }
-        let State::SignedIn { session, .. } = std::mem::take(&mut self.state) else {
-            return Task::none();
-        };
         info!("Signing out of Lodestone");
-        let refresh_token = session.refresh_token;
-        Task::future(async move {
-            let client = Client::new(lodestone_api::default_base_url(), USER_AGENT);
-            if let Err(error) = client.logout(&refresh_token).await {
-                warn!("The Lodestone logout failed: {error}");
-            }
-        })
-        .discard()
+        self.state = State::SignedOut;
+        let tokens = self.tokens.clone();
+        Task::future(async move { tokens.sign_out().await }).discard()
     }
 
     /// Aborts the sign-in under way, and moves to a new generation so nothing it already sent applies.
@@ -272,169 +381,11 @@ impl LodestoneAccount {
     }
 }
 
-/// What one poll answered, without the parts the decision does not read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
-    Granted(Box<DeviceGrant>),
-    /// The API answered a failure with `code`, asking to wait `retry_after`.
-    Refused {
-        code: ErrorCode,
-        retry_after: Option<Duration>,
-    },
-    /// The API could not be reached.
-    Unreachable,
-    /// The answer could not be read.
-    Unreadable(String),
-}
-
-impl Answer {
-    pub fn of(result: Result<DeviceGrant, Error>) -> Self {
-        match result {
-            Ok(grant) => Answer::Granted(Box::new(grant)),
-            Err(error @ Error::Api { .. }) => Answer::Refused {
-                retry_after: error.retry_after(),
-                code: error.code().cloned().unwrap_or(ErrorCode::Unknown(String::new())),
-            },
-            Err(Error::Network(_)) => Answer::Unreachable,
-            Err(Error::Body(error)) => Answer::Unreadable(error.to_string()),
-        }
-    }
-}
-
-/// What the poll does after an answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
-    /// Waits the poll's delay and polls again.
-    Wait,
-    /// The sign-in was approved.
-    Done(Box<DeviceGrant>),
-    /// The sign-in ended without a session.
-    Fail(Failure),
-}
-
-/// The step after `answer`, received at `now`. A `slow_down` lengthens the poll's wait; a pending or unreachable poll
-/// waits the same delay again, until the code expires. `devices_page` is where a device limit failure points.
-pub fn next_step(poll: &mut DevicePoll, answer: Answer, now: Instant, devices_page: &str) -> Step {
-    let keep_polling = |poll: &DevicePoll| if poll.expired(now) { Step::Fail(Failure::Expired) } else { Step::Wait };
-    match answer {
-        Answer::Granted(grant) => Step::Done(grant),
-        Answer::Unreachable => keep_polling(poll),
-        Answer::Unreadable(error) => Step::Fail(Failure::Other(error)),
-        Answer::Refused { code, retry_after } => match code {
-            ErrorCode::AuthorizationPending => keep_polling(poll),
-            ErrorCode::SlowDown => {
-                poll.slow_down(retry_after);
-                keep_polling(poll)
-            }
-            ErrorCode::AccessDenied => Step::Fail(Failure::Denied),
-            ErrorCode::ExpiredToken => Step::Fail(Failure::Expired),
-            ErrorCode::DeviceLimitReached => Step::Fail(Failure::DeviceLimit {
-                devices_page: devices_page.to_owned(),
-            }),
-            other => Step::Fail(Failure::Other(other.to_string())),
-        },
-    }
-}
-
-/// How long to wait before the next poll at `now`: the poll's delay, cut short at the code's expiry. `None` once the code
-/// has expired.
-pub fn wait_before_poll(poll: &DevicePoll, now: Instant) -> Option<Duration> {
-    if poll.expired(now) {
-        return None;
-    }
-    Some(poll.delay().min(poll.expires_at() - now))
-}
-
-/// The device a sign-in starts for: the computer's name (`host`, or "Lodestone" when it has none), the OS and the
-/// launcher's version, each cut to the length the API takes, with control characters dropped.
-pub fn device_info(host: Option<String>) -> DeviceInfo {
-    let name = host.map(|host| clean(&host, 64)).filter(|name| !name.is_empty());
-    DeviceInfo {
-        name: name.unwrap_or_else(|| FALLBACK_DEVICE_NAME.to_owned()),
-        os: clean(std::env::consts::OS, 32),
-        app_version: clean(env!("CARGO_PKG_VERSION"), 32),
-    }
-}
-
-/// `text` without control characters or surrounding spaces, at most `max` characters long.
-fn clean(text: &str, max: usize) -> String {
-    let kept: String = text.chars().filter(|letter| !letter.is_control()).collect();
-    let cut: String = kept.trim().chars().take(max).collect();
-    cut.trim_end().to_owned()
-}
-
-/// The website page that lists the account's devices. The site is the origin of the code's approval page, which the API
-/// builds from the website's address; otherwise the API address's origin, and otherwise the public site.
-pub fn devices_page(verification_uri: &str, api_base: &str) -> String {
-    let site = web_origin(verification_uri).or_else(|| web_origin(api_base)).unwrap_or(FALLBACK_SITE);
-    format!("{site}{DEVICES_PATH}")
-}
-
-/// The `scheme://host[:port]` part of an `http` or `https` address, or `None` for any other address.
-pub fn web_origin(address: &str) -> Option<&str> {
-    let (scheme, rest) = address.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return None;
-    }
-    let host_len = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    if host_len == 0 {
-        return None;
-    }
-    Some(&address[..scheme.len() + 3 + host_len])
-}
-
 /// Opens `url` in the browser on the blocking pool. Only `http` and `https` addresses are opened; a failure is logged.
 fn open_page(url: String) -> Task<Message> {
     Task::future(open_in_browser(url)).discard()
 }
 
-async fn open_in_browser(url: String) {
-    if web_origin(&url).is_none() {
-        warn!("Not opening {url}: not a web address");
-        return;
-    }
-    let shown = url.clone();
-    match tokio::task::spawn_blocking(move || open::that_detached(&url)).await {
-        Ok(Ok(())) => info!("Opened {shown} in the default browser"),
-        Ok(Err(error)) => warn!("Failed to open {shown}: {error}"),
-        Err(error) => warn!("Failed to open {shown}: {error}"),
-    }
-}
-
-/// The sign-in: starts it, reports the code, opens the approval page, and polls until it ends.
-fn device_sign_in() -> impl Sipper<Result<Box<DeviceGrant>, Failure>, Prompt> {
-    sipper(move |mut progress: ProgressSender<Prompt>| async move {
-        let client = Client::new(lodestone_api::default_base_url(), USER_AGENT);
-        let host = tokio::task::spawn_blocking(sysinfo::System::host_name).await.ok().flatten();
-        let code = client.device_start(&device_info(host)).await.map_err(|error| {
-            warn!("The Lodestone sign-in could not start: {error}");
-            Failure::of_start(&error)
-        })?;
-        let mut poll = DevicePoll::new(&code, Instant::now());
-        let devices = devices_page(&code.verification_uri, client.base_url());
-        progress.send(Prompt::of(&code)).await;
-        open_in_browser(code.verification_uri_complete.clone()).await;
-        loop {
-            let Some(wait) = wait_before_poll(&poll, Instant::now()) else {
-                return Err(Failure::Expired);
-            };
-            tokio::time::sleep(wait).await;
-            if poll.expired(Instant::now()) {
-                return Err(Failure::Expired);
-            }
-            let answer = Answer::of(client.device_token(&code.device_code).await);
-            if answer == Answer::Unreachable {
-                warn!("The Lodestone API could not be reached; polling again");
-            }
-            match next_step(&mut poll, answer, Instant::now(), &devices) {
-                Step::Wait => {}
-                Step::Done(grant) => return Ok(grant),
-                Step::Fail(failure) => return Err(failure),
-            }
-        }
-    })
-}
-
 #[cfg(test)]
-#[path = "../../tests/app/lodestone_account.rs"]
+#[path = "../../../tests/app/lodestone_account/mod.rs"]
 mod tests;

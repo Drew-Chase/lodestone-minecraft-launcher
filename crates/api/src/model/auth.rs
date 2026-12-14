@@ -84,7 +84,7 @@ pub struct DeviceGrant {
 }
 
 /// The device an approval created. Its id is the one the sync routes take as `device_id`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantedDevice {
     pub id: u64,
     pub name: String,

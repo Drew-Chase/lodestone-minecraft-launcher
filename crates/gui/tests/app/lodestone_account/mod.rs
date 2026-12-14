@@ -1,3 +1,8 @@
+use std::time::{Duration, Instant};
+
+use lodestone_api::model::DeviceCode;
+use lodestone_api::{DevicePoll, ErrorCode};
+
 use super::*;
 
 const PAGE: &str = "https://lodestonelauncher.com/dashboard/devices";
@@ -154,12 +159,11 @@ fn an_approval_signs_in_with_the_user_and_the_device() {
         generation,
         result: Ok(Box::new(grant())),
     });
-    let State::SignedIn { user, device, session } = account.state() else {
+    let State::SignedIn { user, device } = account.state() else {
         panic!("not signed in: {:?}", account.state());
     };
     assert_eq!(user.username.as_deref(), Some("Alex"));
     assert_eq!(device.id, 3);
-    assert_eq!(session.refresh_token, "refresh");
     assert!(account.running.is_none());
 }
 
@@ -264,4 +268,76 @@ fn sign_out_leaves_a_sign_in_under_way_alone() {
     });
     let _ = account.update(Message::Action(Action::SignOut));
     assert!(matches!(account.state(), State::Waiting { .. }));
+}
+
+fn stored() -> Stored {
+    let grant = grant();
+    Stored {
+        refresh_token: grant.session.refresh_token,
+        user: grant.session.user,
+        device: grant.device,
+    }
+}
+
+#[test]
+fn a_kept_session_shows_the_account_at_once() {
+    let mut account = LodestoneAccount::default();
+    let _ = account.update(Message::Restored(Ok(Some(Box::new(stored())))));
+    let State::SignedIn { user, device } = account.state() else {
+        panic!("not signed in: {:?}", account.state());
+    };
+    assert_eq!(user.username.as_deref(), Some("Alex"));
+    assert_eq!(device.id, 3);
+    assert!(!account.keyring_unavailable());
+}
+
+#[test]
+fn a_kept_session_the_api_ended_asks_for_a_new_sign_in() {
+    let mut account = LodestoneAccount::default();
+    let _ = account.update(Message::Restored(Ok(Some(Box::new(stored())))));
+    let _ = account.update(Message::Validated(Err(TokenError::SignedOut)));
+    assert_eq!(account.state(), &State::Failed(Failure::SessionEnded));
+}
+
+#[test]
+fn an_unreachable_api_keeps_the_kept_session() {
+    let mut account = LodestoneAccount::default();
+    let _ = account.update(Message::Restored(Ok(Some(Box::new(stored())))));
+    let _ = account.update(Message::Validated(Err(TokenError::Unreachable)));
+    assert!(matches!(account.state(), State::SignedIn { .. }));
+}
+
+#[test]
+fn a_kept_session_does_not_replace_a_sign_in_under_way() {
+    let (mut account, _) = starting();
+    let _ = account.update(Message::Restored(Ok(Some(Box::new(stored())))));
+    assert_eq!(account.state(), &State::Starting);
+}
+
+#[test]
+fn no_keyring_is_noted_and_signs_nobody_in() {
+    let mut account = LodestoneAccount::default();
+    let _ = account.update(Message::Restored(Err(KeyringError::Unavailable("no service".into()))));
+    assert_eq!(account.state(), &State::SignedOut);
+    assert!(account.keyring_unavailable());
+    let _ = account.update(Message::Kept(Ok(())));
+    assert!(!account.keyring_unavailable());
+}
+
+#[test]
+fn a_session_ended_by_a_job_signs_out_only_a_signed_in_account() {
+    let mut account = LodestoneAccount::default();
+    let _ = account.update(Message::SessionEnded);
+    assert_eq!(account.state(), &State::SignedOut);
+    let _ = account.update(Message::Restored(Ok(Some(Box::new(stored())))));
+    let _ = account.update(Message::SessionEnded);
+    assert_eq!(account.state(), &State::Failed(Failure::SessionEnded));
+}
+
+#[test]
+fn clear_signs_out_whatever_the_state() {
+    let (mut account, generation) = starting();
+    let _ = account.clear();
+    assert_eq!(account.state(), &State::SignedOut);
+    assert_ne!(account.generation, generation);
 }

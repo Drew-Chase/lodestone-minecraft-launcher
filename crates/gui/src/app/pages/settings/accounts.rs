@@ -13,7 +13,7 @@ use crate::app::components::button::Variant;
 use crate::app::components::menu::MenuItem;
 use crate::app::components::{Dropdown, TextButton};
 use crate::app::lang;
-use crate::app::lodestone_account::State as LodestoneState;
+use crate::app::lodestone_account::LodestoneAccount;
 use crate::app::pages::Page;
 use crate::app::storage::{StoredAccount, StoredCredentials};
 use crate::app::theme::{Accent, color, fonts};
@@ -42,8 +42,8 @@ pub struct Accounts<'a> {
     pub credentials: &'a StoredCredentials,
     /// Each Microsoft account's face, by uuid.
     pub faces: &'a HashMap<String, image::Handle>,
-    /// Where the Lodestone account's sign-in stands.
-    pub lodestone: &'a LodestoneState,
+    /// The Lodestone account: where its sign-in stands, and whether the keyring keeps it.
+    pub lodestone: &'a LodestoneAccount,
 }
 
 /// The Accounts tab: the Lodestone account card, then the signed-in list and a way to the Skins page.
