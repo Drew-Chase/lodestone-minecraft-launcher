@@ -154,12 +154,16 @@ pub struct StoredCredentials {
     /// The offline name of a file from before there were several accounts. [`StoredCredentials::migrate`] moves it.
     #[serde(default, skip_serializing)]
     pub offline_username: Option<String>,
+    /// True when the file was there but could not be read (a permission or disk error, not a missing file). Such a
+    /// store is never written, so a passing read error cannot wipe the accounts the file holds.
+    #[serde(skip)]
+    pub unreadable: bool,
 }
 
 impl StoredCredentials {
-    /// Loads the stored credentials. A missing, unreadable, or corrupt
-    /// file yields the empty defaults — a broken credential file must
-    /// never block the launcher.
+    /// Loads the stored credentials. A missing or corrupt file yields the empty defaults (a corrupt one is kept aside), so a
+    /// broken credential file never blocks the launcher. A file that is there but cannot be read also yields no accounts,
+    /// marked [`StoredCredentials::unreadable`] so it is not overwritten.
     pub fn load() -> Self {
         Self::load_from(&credentials_path())
     }
@@ -173,7 +177,14 @@ impl StoredCredentials {
     pub fn load_from(path: &Path) -> Self {
         let contents = match std::fs::read_to_string(path) {
             Ok(contents) => contents,
-            Err(_) => return Self::default(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(error) => {
+                tracing::warn!("the credential file could not be read, so it will not be overwritten this run: {error}");
+                return Self {
+                    unreadable: true,
+                    ..Self::default()
+                };
+            }
         };
         match serde_json::from_str::<Self>(&contents) {
             Ok(mut credentials) => {
@@ -194,6 +205,9 @@ impl StoredCredentials {
     /// Persists to an explicit path (the entry point for tests). The file is created owner-only and replaced atomically, so
     /// no other user can read it and a crash never leaves it half written (see [`lodestone_fs::write_private`]).
     pub fn store_to(path: &Path, credentials: &Self) -> Result<(), String> {
+        if credentials.unreadable {
+            return Err(format!("not writing {}: it could not be read at startup", path.display()));
+        }
         let json = serde_json::to_string_pretty(credentials).map_err(|error| format!("serializing credentials: {error}"))?;
         lodestone_fs::write_private(path, json.as_bytes()).map_err(|error| format!("writing {}: {error}", path.display()))
     }

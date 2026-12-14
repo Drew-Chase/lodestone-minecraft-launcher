@@ -242,3 +242,22 @@ fn replacing_a_refresh_token_leaves_the_selected_account_selected() {
     assert!(credentials.replace_refresh_token("aaa", "Alex", "fresh".into()));
     assert_eq!(credentials.primary_index(), Some(1), "a pinned account's refresh must not select it");
 }
+
+#[test]
+fn a_file_that_cannot_be_read_is_never_overwritten() {
+    // A folder where the file should be cannot be read as text, as a permission error cannot either.
+    let path = temp_path("unreadable");
+    std::fs::create_dir_all(&path).expect("create succeeds");
+    let loaded = StoredCredentials::load_from(&path);
+    assert!(loaded.unreadable);
+    assert!(loaded.accounts.is_empty());
+    let mut added = loaded.clone();
+    added.accounts.push(offline("Drew"));
+    assert!(StoredCredentials::store_to(&path, &added).is_err());
+    assert!(path.is_dir());
+    std::fs::remove_dir_all(&path).ok();
+
+    // Clear local data starts from an empty store, which writes.
+    let missing = temp_path("missing-then-cleared");
+    assert!(!StoredCredentials::load_from(&missing).unreadable);
+}

@@ -39,6 +39,23 @@ Every finding has a change in the working tree. Four still need a decision or wo
 
 Also done while fixing: the three clippy warnings, the unused preference removal, and the Java runtime file names, which are checked for containment.
 
+## Re-check on master, 2026-12-14 (roadmap 6.1)
+
+Every finding was checked again against the code on `master`. Findings not listed here are **Fixed**, as the table above says, and the code still matches it.
+
+| # | Status | Evidence now |
+|---|--------|--------------|
+| 1 | Fixed | `platforms/src/paths.rs` and every parser. `.mrpack` mirrors must be HTTPS; there is no host allowlist, by design. |
+| 2 | Fixed | `crates/net/src/download.rs` checks the status, writes a `.part` file and renames it only after the checks. Nothing writes a download in place now. |
+| 6 | Fixed | The Lodestone sign-in's refresh token is in the OS keyring (`app/lodestone_account/keyring.rs`). A credentials file that exists but cannot be read is no longer treated as empty: `StoredCredentials::unreadable` stops it being overwritten (`app/storage.rs`). Microsoft refresh tokens stay in `credentials.json`, written owner-only and atomically. **Decision:** whether to move those to the keyring too. |
+| 7 | Partly fixed | `release.yml` signs `SHA256SUMS.txt` with minisign once the `MINISIGN_SECRET_KEY` secret exists, and fails a release if `release.pub` holds a key but the secret is missing. **Open:** the key is not generated yet (steps in `crates/updater/README.md`). **Backlog:** Windows Authenticode and macOS notarisation are paid services, so they are parked. |
+| 9 | Fixed | The two `Client::new()` fallbacks left (`platforms/src/http.rs`, `pages/discover/images.rs`) now use `lodestone_net::client()`, which keeps the timeout. |
+| 12 | Decision | The per-email lockout and the fixed window are unchanged. The PHP tests now run in CI (`website.yml`). |
+| 14 | Fixed | The Windows pipe name had one leading backslash (`\.\pipe\…`), which is not a pipe path, so a second launcher never found the first. It is now `\\.\pipe\lodestone-launcher-<FNV hash>` (`app/single_instance.rs::pipe_name`), using the same stable hash as the Unix socket. |
+| 23 | Fixed | `AGENTS.md` now says what the `justfile` does: recipes run cargo directly, and nothing builds in Docker. |
+| 26 | Fixed | A `{` with no `}` after it repeated the text before it. `lang::fill` now keeps it as text, once. |
+| 27 | Fixed | The modpack manifests (`modpack/mod.rs`, 16 MiB by declared size) and Technic's `bin/version.json` and `bin/modpack.jar` (`modpack/technic.rs`, read through `take`) are capped. |
+
 ## Verification
 
 Run on macOS (Darwin 25.6, rustc 1.97.1) against the committed tree:

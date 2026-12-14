@@ -49,7 +49,7 @@ pub(crate) fn parse(archive: &Path) -> Result<Modpack, PlatformError> {
 /// the file in errors.
 fn read_pack<R: Read + Seek>(reader: R, archive: &Path) -> Result<Modpack, PlatformError> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|error| parse_error(archive, error))?;
-    let descriptor = match read_entry(&mut zip, archive, "bin/version.json")? {
+    let descriptor = match read_entry(&mut zip, archive, "bin/version.json", super::MAX_MANIFEST_BYTES)? {
         Some(bytes) => Some(bytes),
         None => read_nested_descriptor(&mut zip, archive)?,
     };
@@ -72,22 +72,32 @@ fn read_pack<R: Read + Seek>(reader: R, archive: &Path) -> Result<Modpack, Platf
 
 /// The `version.json` inside `bin/modpack.jar`, when the pack ships its descriptor there.
 fn read_nested_descriptor<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, archive: &Path) -> Result<Option<Vec<u8>>, PlatformError> {
-    let Some(jar) = read_entry(zip, archive, "bin/modpack.jar")? else {
+    let Some(jar) = read_entry(zip, archive, "bin/modpack.jar", MAX_JAR_BYTES)? else {
         return Ok(None);
     };
     let mut nested = zip::ZipArchive::new(Cursor::new(jar)).map_err(|error| parse_error(archive, error))?;
-    read_entry(&mut nested, archive, "version.json")
+    read_entry(&mut nested, archive, "version.json", super::MAX_MANIFEST_BYTES)
 }
 
-/// One entry's bytes, or `None` when the archive has no such entry.
-fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, archive: &Path, name: &str) -> Result<Option<Vec<u8>>, PlatformError> {
+/// The largest `bin/modpack.jar` read into memory to find the version inside it.
+const MAX_JAR_BYTES: u64 = 256 * 1024 * 1024;
+
+/// One entry's bytes, or `None` when the archive has no such entry. An entry longer than `limit` is refused, whatever its
+/// header declares, so a crafted archive cannot fill memory.
+fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, archive: &Path, name: &str, limit: u64) -> Result<Option<Vec<u8>>, PlatformError> {
     match zip.by_name(name) {
-        Ok(mut entry) => {
+        Ok(entry) => {
             let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes).map_err(|source| PlatformError::Io {
+            entry.take(limit + 1).read_to_end(&mut bytes).map_err(|source| PlatformError::Io {
                 path: archive.to_path_buf(),
                 source,
             })?;
+            if bytes.len() as u64 > limit {
+                return Err(PlatformError::ModpackParse {
+                    path: archive.to_path_buf(),
+                    source: format!("{name} is larger than {limit} bytes").into(),
+                });
+            }
             Ok(Some(bytes))
         }
         Err(zip::result::ZipError::FileNotFound) => Ok(None),

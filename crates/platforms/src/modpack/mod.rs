@@ -19,6 +19,9 @@ pub(crate) mod technic;
 const MRPACK_MANIFEST: &str = "modrinth.index.json";
 const CURSEFORGE_MANIFEST: &str = "manifest.json";
 
+/// The largest manifest read into memory. Real ones are well under a megabyte; a larger entry is refused, not read.
+pub(crate) const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Sniffs the archive for a known manifest and parses it.
 pub(crate) fn parse(archive: &Path) -> Result<Modpack, PlatformError> {
     let mut manager = ZipManager::new(archive).map_err(|source| PlatformError::ModpackParse {
@@ -31,6 +34,17 @@ pub(crate) fn parse(archive: &Path) -> Result<Modpack, PlatformError> {
         source: Box::new(source),
     })?;
     let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+
+    // The declared size is checked before the manifest is read, so a huge entry never reaches memory.
+    if let Some(entry) = entries
+        .iter()
+        .find(|entry| (entry.name == MRPACK_MANIFEST || entry.name == CURSEFORGE_MANIFEST) && entry.size > MAX_MANIFEST_BYTES)
+    {
+        return Err(PlatformError::ModpackParse {
+            path: archive.to_path_buf(),
+            source: format!("{} is {} bytes, more than a manifest may be", entry.name, entry.size).into(),
+        });
+    }
 
     if names.contains(&MRPACK_MANIFEST) {
         let raw = manager.read_to_string(MRPACK_MANIFEST).map_err(|source| PlatformError::ModpackParse {

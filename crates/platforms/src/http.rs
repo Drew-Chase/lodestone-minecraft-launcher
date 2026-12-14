@@ -34,7 +34,8 @@ pub(crate) fn client() -> Client {
     lodestone_net::builder()
         .user_agent(concat!("lodestone_platforms/", env!("CARGO_PKG_VERSION")))
         .build()
-        .unwrap_or_else(|_| Client::new())
+        // lodestone_net::client keeps the timeout even when the settings cannot build a client.
+        .unwrap_or_else(|_| lodestone_net::client())
 }
 
 /// The answers to recent GETs. Every handle shares one cache, as they share the connection pool.

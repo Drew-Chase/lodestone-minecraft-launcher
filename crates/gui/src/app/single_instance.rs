@@ -67,6 +67,20 @@ fn requests() -> impl Stream<Item = ()> {
     })
 }
 
+/// FNV-1a. Unlike the standard library's hasher, its result does not change between Rust releases, so two builds of the
+/// launcher name the same socket or pipe for the same folder.
+fn stable_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The Windows pipe for the config folder `dir`: in the `\\.\pipe\` namespace, named by a stable hash of the folder's path.
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows uses a pipe; the name is tested on every system"))]
+fn pipe_name(dir: &std::path::Path) -> String {
+    format!(r"\\.\pipe\lodestone-launcher-{:016x}", stable_hash(dir.as_os_str().as_encoded_bytes()))
+}
+
 /// Unix: a socket in the config folder, and a lock beside it. Holding the lock is the claim. The OS releases the lock when the
 /// launcher ends, so a socket a crashed launcher left behind is replaced, and never mistaken for a launcher that runs.
 #[cfg(unix)]
@@ -115,15 +129,7 @@ mod platform {
             .map(PathBuf::from)
             .filter(|runtime| runtime.is_dir())
             .unwrap_or_else(std::env::temp_dir);
-        folder.join(format!("lodestone-{:016x}.sock", stable_hash(dir.as_os_str().as_encoded_bytes())))
-    }
-
-    /// FNV-1a. Unlike the standard library's hasher, its result does not change between Rust releases, so two builds of the
-    /// launcher name the same socket for the same folder.
-    fn stable_hash(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
+        folder.join(format!("lodestone-{:016x}.sock", super::stable_hash(dir.as_os_str().as_encoded_bytes())))
     }
 
     /// The lock file. It is in the config folder, which belongs to this user, and never in the shared temp folder.
@@ -194,7 +200,6 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use std::fs::OpenOptions;
-    use std::hash::{DefaultHasher, Hash, Hasher};
     use std::io::{self, Write};
     use std::thread;
 
@@ -212,10 +217,7 @@ mod platform {
 
     /// The pipe's name, which the config folder's path makes unique to this launcher's data.
     pub fn endpoint() -> Option<String> {
-        let dir = crate::app::paths::config_dir()?;
-        let mut hasher = DefaultHasher::new();
-        dir.hash(&mut hasher);
-        Some(format!(r"\.\pipe\lodestone-launcher-{:016x}", hasher.finish()))
+        crate::app::paths::config_dir().map(|dir| super::pipe_name(&dir))
     }
 
     pub fn claim(name: &str, requests: UnboundedSender<()>) -> io::Result<Claim> {
@@ -264,3 +266,7 @@ mod platform {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/app/single_instance.rs"]
+mod tests;

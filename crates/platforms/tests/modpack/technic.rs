@@ -80,3 +80,13 @@ fn a_descriptor_that_is_not_json_is_a_parse_error() {
     let error = read(zip_of(&[("bin/version.json", "{".as_bytes())])).expect_err("bad descriptor");
     assert!(matches!(error, PlatformError::ModpackParse { .. }));
 }
+
+#[test]
+fn an_entry_past_its_limit_is_refused_not_read() {
+    let big = vec![b' '; 2048];
+    let mut zip = zip::ZipArchive::new(Cursor::new(zip_of(&[("bin/version.json", &big)]))).expect("zip opens");
+    let error = read_entry(&mut zip, Path::new("Hexxit.zip"), "bin/version.json", 1024).expect_err("too large");
+    assert!(error.to_string().contains("larger than 1024 bytes"), "{error}");
+    let fits = read_entry(&mut zip, Path::new("Hexxit.zip"), "bin/version.json", 2048).expect("fits");
+    assert_eq!(fits.map(|bytes| bytes.len()), Some(2048));
+}

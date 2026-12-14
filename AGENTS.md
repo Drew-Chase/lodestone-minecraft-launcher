@@ -21,7 +21,7 @@ Each language stays in its own tree, and the launcher's Rust crates never depend
 Target platforms: **Windows, macOS, and Linux** (desktop only). This project does **not** target Android or iOS — do not factor mobile into analysis, recommendations, or dependency choices.
 
 Build & tooling: tasks are orchestrated through a **`justfile`** (run recipes with
-`just <recipe>`), and builds run in **Docker** for reproducible, cross-platform output. Prefer `just` recipes and the Docker-based build over ad-hoc commands. Formatting is enforced via `rustfmt.toml`.
+`just <recipe>`), which run cargo, Gradle and the GitHub CLI directly on the host. Release files are built on each OS by `.github/workflows/release.yml` (or `just package` and `just dist` on that OS); nothing builds in Docker. Prefer `just` recipes over ad-hoc commands. Formatting is enforced via `rustfmt.toml`.
 
 Notes for iced:
 
@@ -78,7 +78,7 @@ When reasoning about a change or answering a question about impact, work through
 
 ## Tooling Rules
 
-- Prefer the project's `just` recipes and Docker-based build over ad-hoc commands; check the `justfile` for the canonical way to build, test, and lint
+- Prefer the project's `just` recipes over ad-hoc commands; check the `justfile` for the canonical way to build, test, and lint
 - Verify correctness with the Rust toolchain: `cargo fmt` (config in `rustfmt.toml`), `cargo clippy`, and `cargo test`, run across the workspace
 - Never use Python for any tooling or scripts
 

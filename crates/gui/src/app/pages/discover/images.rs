@@ -20,7 +20,8 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     lodestone_net::builder()
         .user_agent(concat!("lodestone_launcher/", env!("CARGO_PKG_VERSION")))
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        // lodestone_net::client keeps the timeout even when the settings cannot build a client.
+        .unwrap_or_else(|_| lodestone_net::client())
 });
 
 /// The banner's width in pixels. Cards and the hero cover it, so the picture keeps its centre

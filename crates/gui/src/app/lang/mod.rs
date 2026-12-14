@@ -90,13 +90,20 @@ pub fn t(key: &'static str) -> &'static str {
 
 /// [`t`] with each `{NAME}` replaced by its value.
 pub fn t_with(key: &'static str, args: &[(&str, &str)]) -> String {
-    // One pass over the template, so a value that happens to contain a placeholder is copied as it is, not filled in again.
-    let mut rest = t(key);
+    fill(t(key), args)
+}
+
+/// `template` with each `{NAME}` replaced by its value. One pass, so a value that happens to contain a placeholder is
+/// copied as it is, not filled in again. A `{` with no `}` after it is kept as text.
+pub fn fill(template: &str, args: &[(&str, &str)]) -> String {
+    let mut rest = template;
     let mut out = String::with_capacity(rest.len());
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
         let Some(close) = after.find('}') else {
+            // The text before the brace is already out, so only the rest from the brace on is left to copy.
+            rest = &rest[open..];
             break;
         };
         let name = &after[..close];

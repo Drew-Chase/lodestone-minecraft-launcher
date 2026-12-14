@@ -153,3 +153,12 @@ fn a_value_that_holds_a_placeholder_is_not_filled_in_again() {
     let text = t_with("launch.hook_exit", &[("code", "{mc}"), ("mc", "1.21")]);
     assert_eq!(text, "The pre-launch hook stopped the launch with code {mc}.");
 }
+
+#[test]
+fn fill_replaces_placeholders_once_and_keeps_an_unmatched_brace() {
+    assert_eq!(fill("Hi {name}!", &[("name", "Alex")]), "Hi Alex!");
+    assert_eq!(fill("Hi {name}", &[("name", "{name}")]), "Hi {name}");
+    assert_eq!(fill("Hi {other}", &[("name", "Alex")]), "Hi {other}");
+    assert_eq!(fill("50% off {", &[]), "50% off {");
+    assert_eq!(fill("a {name} b { c", &[("name", "x")]), "a x b { c");
+}
