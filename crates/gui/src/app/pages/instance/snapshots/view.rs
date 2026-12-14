@@ -92,6 +92,7 @@ pub fn menu_rows(locked: bool) -> (Vec<MenuItem>, Vec<Option<Action>>) {
                     label: label.to_string(),
                     icon: Some(icon),
                     danger,
+                    description: None,
                 },
                 Some(action),
             ),

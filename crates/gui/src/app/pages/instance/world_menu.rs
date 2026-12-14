@@ -72,6 +72,7 @@ fn item(action: Action) -> MenuItem {
         label: label.to_owned(),
         icon: Some(icon),
         danger,
+        description: None,
     }
 }
 

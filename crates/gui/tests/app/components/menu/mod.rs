@@ -6,12 +6,14 @@ fn items() -> Vec<MenuItem> {
             label: String::from("Open"),
             icon: None,
             danger: false,
+            description: None,
         },
         MenuItem::Separator,
         MenuItem::Action {
             label: String::from("Delete"),
             icon: None,
             danger: true,
+            description: None,
         },
     ]
 }
@@ -21,6 +23,34 @@ fn heights_follow_the_spec() {
     let items = items();
     assert_eq!(items[0].height(), ROW_HEIGHT);
     assert_eq!(items[1].height(), SEPARATOR_HEIGHT);
+}
+
+// The two lines of a described row sit in order inside it, and it is taller than a plain row.
+const _: () = assert!(DESCRIBED_ROW_HEIGHT > ROW_HEIGHT && DESCRIBED_LABEL_Y < DESCRIBED_TEXT_Y && DESCRIBED_TEXT_Y < DESCRIBED_ROW_HEIGHT);
+
+/// A row with a description grows to fit its second line.
+#[test]
+fn a_described_row_takes_the_taller_height() {
+    let described = MenuItem::Action {
+        label: String::from("Mailbox"),
+        icon: None,
+        danger: false,
+        description: Some(String::from("Newest frame each refresh")),
+    };
+    assert_eq!(described.height(), DESCRIBED_ROW_HEIGHT);
+}
+
+/// Descriptions are not searched: a query finds rows by their names only.
+#[test]
+fn a_query_does_not_match_descriptions() {
+    let items = vec![MenuItem::Action {
+        label: String::from("Mailbox"),
+        icon: None,
+        danger: false,
+        description: Some(String::from("No tearing")),
+    }];
+    assert!(listed(&items, "tearing").is_empty());
+    assert_eq!(listed(&items, "mail"), vec![0]);
 }
 
 #[test]

@@ -252,6 +252,7 @@ fn menu(server: &Listed) -> Element<'_, Message> {
             label: label.to_owned(),
             icon: None,
             danger,
+            description: None,
         }
     });
     let address = server.address.clone();

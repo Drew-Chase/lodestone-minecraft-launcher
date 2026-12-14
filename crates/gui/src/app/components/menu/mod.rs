@@ -39,12 +39,21 @@ use std::time::Instant;
 use super::anim;
 use super::search_field::{self, Query};
 
+mod place;
+
+pub(crate) use place::{Anchor, place};
+
 /// Vertical gap between the trigger and the menu.
 pub(crate) const GAP: f32 = 6.0;
 /// Margin kept from the window edge.
 const SCREEN_MARGIN: f32 = 8.0;
 /// Height of one action row — 13px text at 1.4 plus 8px vertical padding.
 const ROW_HEIGHT: f32 = 34.0;
+/// Height of an action row with a description: the label, a 12px description at 1.4 under it, and 8px vertical padding.
+const DESCRIBED_ROW_HEIGHT: f32 = 52.0;
+/// Where the label and the description sit in a described row: their centres, down from the row's top.
+const DESCRIBED_LABEL_Y: f32 = 18.0;
+const DESCRIBED_TEXT_Y: f32 = 35.0;
 /// Height of a separator, including its breathing room.
 const SEPARATOR_HEIGHT: f32 = 9.0;
 /// Horizontal padding inside a row.
@@ -67,6 +76,8 @@ pub enum MenuItem {
         icon: Option<&'static str>,
         /// Destructive action — the red danger ink (the same red as the danger buttons).
         danger: bool,
+        /// A muted line under the label saying what the row does, when set. The row grows to fit it.
+        description: Option<String>,
     },
     /// A hairline divider between groups.
     Separator,
@@ -76,7 +87,8 @@ impl MenuItem {
     /// Height of this entry.
     fn height(&self) -> f32 {
         match self {
-            MenuItem::Action { .. } => ROW_HEIGHT,
+            MenuItem::Action { description: Some(_), .. } => DESCRIBED_ROW_HEIGHT,
+            MenuItem::Action { description: None, .. } => ROW_HEIGHT,
             MenuItem::Separator => SEPARATOR_HEIGHT,
         }
     }
@@ -187,51 +199,6 @@ pub(crate) fn listed(items: &[MenuItem], query: &str) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect()
-}
-
-/// Where the menu attaches, in window space: a trigger's top-left corner and height, or a bare
-/// point with no height (the pointer, for a context menu).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Anchor {
-    /// Top-left of the trigger, or the point the menu opens at.
-    pub(crate) origin: Point,
-    pub(crate) trigger_height: f32,
-    pub(crate) width: f32,
-    /// Space between the anchor and the menu: [`GAP`] for a trigger, none at the pointer.
-    pub(crate) gap: f32,
-}
-
-/// Where a floating menu sits: its top-left corner, its size, and whether it opened below its
-/// anchor.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Placement {
-    pub(crate) position: Point,
-    pub(crate) size: Size,
-    pub(crate) below: bool,
-}
-
-/// Places a menu `content` pixels tall against `anchor` in a `window`, keeping it off every edge. The
-/// menu opens below the anchor when it fits there, otherwise above when it fits there, and otherwise
-/// on the side with more room, where it is capped and scrolls. It is held to the window's width and
-/// shifts left or right to stay a margin inside the window, so it keeps its width.
-pub(crate) fn place(anchor: Anchor, window: Size, content: f32) -> Placement {
-    let origin = anchor.origin;
-    let bottom = origin.y + anchor.trigger_height;
-    let space_below = window.height - bottom - anchor.gap - SCREEN_MARGIN;
-    let space_above = origin.y - anchor.gap - SCREEN_MARGIN;
-    let wanted = content.min(MAX_MENU_HEIGHT);
-    let below = space_below >= wanted || (space_above < wanted && space_below >= space_above);
-    let available = if below { space_below } else { space_above };
-
-    let height = content.min(available).clamp(0.0, MAX_MENU_HEIGHT);
-    let width = anchor.width.min(window.width - SCREEN_MARGIN * 2.0).max(0.0);
-    let x = origin.x.min(window.width - SCREEN_MARGIN - width).max(SCREEN_MARGIN);
-    let y = if below { bottom + anchor.gap } else { origin.y - height - anchor.gap };
-    Placement {
-        position: Point::new(x, y),
-        size: Size::new(width, height),
-        below,
-    }
 }
 
 /// The floating menu overlay. Created fresh each frame by the host widget's
@@ -588,7 +555,12 @@ impl<Message> Overlay<Message, Theme, BaseRenderer> for MenuOverlay<'_, Message>
                                 Background::Color(anim::fade(color::surface_line(), alpha)),
                             );
                         }
-                        MenuItem::Action { label, icon, danger } => {
+                        MenuItem::Action {
+                            label,
+                            icon,
+                            danger,
+                            description,
+                        } => {
                             let is_hovered = self.state.hovered == Some(index);
                             let is_selected = self.selected == Some(index);
 
@@ -626,8 +598,17 @@ impl<Message> Overlay<Message, Theme, BaseRenderer> for MenuOverlay<'_, Message>
                                 color::text_default()
                             };
 
+                            // A described row puts the label on its first line and the description under it,
+                            // and the icon beside the label, as a plain row centres both.
+                            let label_y = if description.is_some() {
+                                row.y + DESCRIBED_LABEL_Y
+                            } else {
+                                row.center_y()
+                            };
+
                             // Leading icon.
                             let text_x = row.x + H_PADDING;
+                            let label_x = text_x + if icon.is_some() { 18.0 + 8.0 } else { 0.0 };
                             if let Some(icon) = icon {
                                 let icon_size = 16.0;
                                 let icon_svg = Svg {
@@ -636,10 +617,7 @@ impl<Message> Overlay<Message, Theme, BaseRenderer> for MenuOverlay<'_, Message>
                                     rotation: Radians(0.0),
                                     color: Some(anim::fade(ink, alpha)),
                                 };
-                                let icon_bounds = Rectangle::new(
-                                    Point::new(text_x, row.y + row.height / 2.0 - icon_size / 2.0),
-                                    Size::new(icon_size, icon_size),
-                                );
+                                let icon_bounds = Rectangle::new(Point::new(text_x, label_y - icon_size / 2.0), Size::new(icon_size, icon_size));
                                 renderer.draw_svg(icon_svg, icon_bounds, row);
                             }
 
@@ -661,10 +639,32 @@ impl<Message> Overlay<Message, Theme, BaseRenderer> for MenuOverlay<'_, Message>
                                     shaping: text::Shaping::Basic,
                                     wrapping: text::Wrapping::default(),
                                 },
-                                Point::new(text_x + if icon.is_some() { 18.0 + 8.0 } else { 0.0 }, row.center_y()),
+                                Point::new(label_x, label_y),
                                 anim::fade(ink, alpha),
                                 rows,
                             );
+
+                            // Description — one muted line under the label, cut at the row's right padding
+                            // rather than wrapped, since the row's height is fixed.
+                            if let Some(description) = description {
+                                let clip = Rectangle::new(row.position(), Size::new((row.width - H_PADDING).max(0.0), row.height));
+                                renderer.fill_text(
+                                    text::Text {
+                                        content: description.clone(),
+                                        bounds: Size::new(f32::INFINITY, row.height),
+                                        size: Pixels::from(12.0),
+                                        line_height: text::LineHeight::Relative(1.4),
+                                        font: fonts::Inter::REGULAR,
+                                        align_x: text::Alignment::Default,
+                                        align_y: alignment::Vertical::Center,
+                                        shaping: text::Shaping::Basic,
+                                        wrapping: text::Wrapping::None,
+                                    },
+                                    Point::new(label_x, row.y + DESCRIBED_TEXT_Y),
+                                    anim::fade(color::text_muted(), alpha),
+                                    clip.intersection(&rows).unwrap_or(clip),
+                                );
+                            }
                         }
                     }
                 }
@@ -720,5 +720,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "../../../tests/app/components/menu.rs"]
+#[path = "../../../../tests/app/components/menu/mod.rs"]
 mod tests;
