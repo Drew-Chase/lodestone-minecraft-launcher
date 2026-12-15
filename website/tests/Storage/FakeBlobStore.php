@@ -84,4 +84,16 @@ final class FakeBlobStore implements BlobStore
 
         return $this->objects[$key] ?? null;
     }
+
+    public function delete(string $key): void
+    {
+        $this->calls[] = ['method' => 'DELETE', 'key' => $key, 'ttl' => 0];
+        unset($this->objects[$key]);
+    }
+
+    /** True when an object with the key is stored. */
+    public function has(string $key): bool
+    {
+        return isset($this->objects[$key]);
+    }
 }

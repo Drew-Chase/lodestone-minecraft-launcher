@@ -109,6 +109,19 @@ final class R2BlobStore implements BlobStore
         ];
     }
 
+    public function delete(string $key): void
+    {
+        try {
+            $this->client->deleteObject(['Bucket' => $this->bucket, 'Key' => $key]);
+        } catch (AwsException $error) {
+            if ($error->getStatusCode() === 404) {
+                return;
+            }
+
+            throw new AuthException('storage_unavailable', 503);
+        }
+    }
+
     private function expiry(int $ttlSeconds): string
     {
         return '+' . $ttlSeconds . ' seconds';

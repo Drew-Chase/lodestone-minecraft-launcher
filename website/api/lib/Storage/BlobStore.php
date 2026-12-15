@@ -29,4 +29,11 @@ interface BlobStore
      * @return array{size: int, sha256: ?string, tag: ?string}|null
      */
     public function head(string $key): ?array;
+
+    /**
+     * Removes the object with the key. Removing an object that is not there is not an error.
+     *
+     * @throws \app\Auth\AuthException storage_unavailable (503) when the store cannot be reached
+     */
+    public function delete(string $key): void;
 }
