@@ -35,7 +35,7 @@ Each key is read from the first source that defines it. The mode is read once, w
 ## Common rules
 
 - Requests and responses are JSON. Errors are `{"error": "<code>"}` with the status in the table below.
-- The client address is `REMOTE_ADDR`. In production, nginx sets it from `CF-Connecting-IP`, and only for connections from the Cloudflare ranges listed in `website/deploy/nginx.conf`. The application never reads forwarded headers itself.
+- The client address is `REMOTE_ADDR`. In production, nginx sets it from `CF-Connecting-IP`, and only for connections from the Cloudflare ranges listed in `website/deploy/nginx.conf`. The application reads forwarded headers only from a proxy listed in `TRUSTED_PROXIES` (`lib/Http/ClientIp.php`), so leave that empty in production: nginx has already put the client address in `REMOTE_ADDR`, and a listed proxy would let `X-Forwarded-For` override it.
 - `/api/auth/refresh` and `/api/auth/logout` take one of two client headers. `X-Lodestone-Client: web` reads the refresh token from the cookie. `X-Lodestone-Client: launcher` reads it from the JSON body `{"refresh_token"}`, and the new token comes back in the body, never in a cookie. Any other value, or none, gives `403 client_header_missing`. Browsers cannot send the `web` header cross-site without a CORS preflight, which is what stops cross-site request forgery there.
 - Authenticated endpoints take `Authorization: Bearer <access_token>`.
 - Access tokens last 900 seconds. Refresh tokens last 30 days idle and 90 days in total.
@@ -98,6 +98,9 @@ Each key is read from the first source that defines it. The mode is read once, w
 | `invalid_share` | 400 | The share targets the caller. |
 | `forbidden` | 403 | The caller's role does not allow the action. Only the owner may upload or commit a version, share, delete or merge; a viewer may not propose; only a request's author may update it, and only its author or the owner may close or reopen it. |
 | `plan_required` | 403 | The account's plan includes no storage. |
+| `instance_frozen` | 409 | The instance's owner has no plan with storage, or has asked to delete their account, so the instance takes no new versions or change requests. Its versions can still be read. |
+| `version_is_head` | 409 | The version to delete is the instance's latest version, which is never deleted. |
+| `reauth_required` | 403 | Deleting an account that has no password needs a sign-in made within the last 15 minutes. Sign in again, then retry. |
 | `sharing_not_allowed` | 403 | The owner's plan does not allow sharing. |
 | `storage_unavailable` | 503 | An R2 setting is missing, or the store cannot be reached. |
 | `quota_exceeded` | 409 | The owner's stored bytes would pass the plan's allowance. |
@@ -137,6 +140,7 @@ Each key is read from the first source that defines it. The mode is read once, w
 | POST | `/api/auth/reset-password` | none | `{"token", "password"}` | 200 `{"status": "reset"}` |
 | POST | `/api/auth/change-password` | Bearer | `{"current_password", "new_password"}` | 200 `{"status": "changed"}` |
 | GET | `/api/me` | Bearer | none | 200 `{"user": user}` |
+| POST | `/api/account/delete` | Bearer | `{"password"}` (left out for an account without one) | 202 `{"status": "scheduled", "deletion_purge_at"}` |
 | GET | `/api/releases/latest` | none | none | 200 release data (public site data) |
 | GET | `/api/stats` | none | none | 200 repository statistics (public site data) |
 
@@ -388,6 +392,7 @@ Blobs are kept in Cloudflare R2 under `blobs/<sha256 hex>`. Each file is stored 
 | GET | `/api/instances/{id}/versions` | 200 `{"versions"}`, newest first, at most 100 |
 | GET | `/api/instances/{id}/versions/latest` | 200 `{"version", "files"}` |
 | GET | `/api/instances/{id}/versions/{versionId}` | 200 `{"version", "files"}` |
+| DELETE | `/api/instances/{id}/versions/{versionId}` | 204, owner only; never the latest version (`409 version_is_head`) |
 | POST | `/api/instances/{id}/shares` | 201 for a new share, 200 for a changed access; body `{"username", "access"}` |
 | GET | `/api/instances/{id}/shares` | 200 `{"shares"}`, owner only |
 | DELETE | `/api/instances/{id}/shares/{username}` | 204, owner only |
@@ -421,7 +426,7 @@ Uploads:
 - The commit writes the version in one transaction. It locks the instance, then the owner, then the session, so commits for one owner run one at a time. The owner's bytes must still fit the allowance after the rows are written, or the commit rolls back with `quota_exceeded`.
 - A session lasts one hour, then answers `upload_expired`. A committed session answers `upload_committed`. Only the user who began a session may commit it. Anyone else gets `404 not_found`.
 - Starting an upload is limited to 30 an hour per user. The limit counts only starts that pass the access checks.
-- Not built yet: removing blobs that no version refers to, and deleting expired sessions. Deleting an instance removes its versions, but its blobs stay in the store.
+- The maintenance job (below) deletes sessions a day after they end. For one that never committed, it also deletes each object the session wrote that no commit took and that no later upload overwrote (the object still carries the session's tag).
 
 Versions: a version object is `{"id", "created_at", "file_count", "total_bytes", "pushed_by", "minecraft_version", "loader", "loader_version", "parent_version_id", "message", "source_request_id"}`.
 - `pushed_by` is the username of the account that pushed it, or that merged the request it came from.
@@ -447,6 +452,24 @@ Sharing: the owner shares an instance with an accepted friend as `viewer` or `ed
 - A grant needs an accepted friendship, or the answer is `404 not_found`.
 - The plan sets the cap. Solo Sync has no sharing (`sharing_not_allowed`). Friends allows five instances that have at least one share, and a sixth gets `share_limit_reached`. Unlimited has no cap. Changing the access of an existing share uses no slot.
 - Removing a friendship drops every share between the pair, in either direction, in the same transaction. A grant checks the friendship under a lock on its row, so a removal that runs at the same time waits for the grant and then drops the new share.
+
+## Lifecycle: lapses, deletion and cleanup
+
+The policy is roadmap item 0.4. `scripts/maintenance.php` carries out the timed parts. Run it hourly from cron with the PHP CLI, for example `17 * * * * php /path/to/site/scripts/maintenance.php >> /path/to/site/api/var/maintenance.log 2>&1`. Each run prints one line of counts. Every step can run again safely, and a step cut short finishes on the next run.
+
+Instances: each instance object also carries `"frozen"` and `"deletes_at"`.
+- An owner is frozen while their plan gives no storage (a lapsed or cancelled subscription), or while their account waits to be deleted. A frozen owner's instances take no new versions, change requests, proposal updates or merges (`409 instance_frozen`, or `403 plan_required` for the owner's own upload). An upload begun before the freeze fails at commit. Reads, downloads, comments and reviews still work, so friends keep what they have, and their mirrors stop changing because nothing new arrives.
+- The job records a lapse the first time it sees one (`owner_lapses`). It emails the owner on day 60 and day 83, and on day 90 deletes their cloud instances. `deletes_at` is that day 90, or the account's purge time if sooner. It is null until the job has seen the lapse. Paying again before day 90 ends the lapse.
+
+Versions: the owner may delete any version but the latest (`DELETE /api/instances/{id}/versions/{versionId}`). A change request made on a deleted version answers `409 stale_base` when merged.
+
+Blobs: the job deletes each blob that no version and no change request refers to (a closed request may be reopened, so its files stay). It skips any blob an open upload lists, and checks the references again inside the transaction that deletes the row. The object goes only after the row. Deleting an instance or a version therefore frees its storage at the next run.
+
+Account deletion (`POST /api/account/delete`):
+- It needs the current password, or for an account without one, a sign-in made within the last 15 minutes (`403 reauth_required`). A wrong password is `401 invalid_credentials`. It is limited to 5 an hour.
+- It cancels any live Stripe subscription at once (`502 billing_failed` changes nothing, so the person can retry), ends every session and launcher sign-in, disables the account, and emails the purge date, 30 days on.
+- A disabled account cannot use any token, is hidden from friend lists and searches, and cannot be shared with. Signing in again (password or single sign-on) before the purge restores it and emails a notice. The subscription stays cancelled, so the instances stay frozen until a new plan.
+- The purge deletes the user row, with its instances, versions, change requests, shares, friendships, devices and tokens. Versions the account wrote on someone else's instance stay, credited to that instance's owner. Audit events keep their type and time, with the address removed. Blobs go with the next sweep.
 
 ## Running the tests
 

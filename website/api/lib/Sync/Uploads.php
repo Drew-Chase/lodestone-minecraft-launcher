@@ -240,6 +240,10 @@ final class Uploads
         $head = $row['latest_version_id'] === null ? null : (int) $row['latest_version_id'];
 
         $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+        // A plan that lapsed, or an account deletion asked for, since the upload began stops it here.
+        if (Lapses::frozen($ownerId)) {
+            throw new AuthException('instance_frozen', 409);
+        }
 
         $lock = $pdo->prepare(
             'SELECT device_id, status, purpose, details, (expires_at <= NOW(6)) AS expired

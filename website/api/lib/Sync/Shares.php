@@ -188,7 +188,7 @@ final class Shares
         }
 
         $friend = (new UserRepository())->findByUsername($username);
-        if ($friend === null || $friend['deleted_at'] !== null) {
+        if ($friend === null || !\app\Users\UserRepository::isActive($friend)) {
             throw new AuthException('not_found', 404);
         }
 

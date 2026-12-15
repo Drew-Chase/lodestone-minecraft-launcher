@@ -44,6 +44,17 @@ final class UserRepository
         return $row === false ? null : $row;
     }
 
+    /**
+     * True for an account that may be used: not deleted, and not waiting to be deleted (a sign-in restores one that is
+     * waiting, through AccountDeletion).
+     *
+     * @param array<string, mixed> $user
+     */
+    public static function isActive(array $user): bool
+    {
+        return $user['deleted_at'] === null && ($user['deletion_requested_at'] ?? null) === null;
+    }
+
     /** 3 to 16 ASCII letters, digits or underscores. */
     public static function validUsername(string $username): bool
     {

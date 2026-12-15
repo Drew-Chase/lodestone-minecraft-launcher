@@ -39,7 +39,7 @@ final class BillingSessions
     public function checkout(int $userId, string $plan, string $interval, PriceMap $prices): string
     {
         $user = $this->users->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !UserRepository::isActive($user)) {
             throw new AuthException('unauthorized', 401);
         }
 

@@ -24,21 +24,21 @@ final class Friendships
             'friends' => $this->rows(
                 "SELECT f.id, u.username FROM friendships f
                  JOIN users u ON u.id = IF(f.requester_id = ?, f.addressee_id, f.requester_id)
-                 WHERE (f.requester_id = ? OR f.addressee_id = ?) AND f.status = 'accepted' AND u.deleted_at IS NULL
+                 WHERE (f.requester_id = ? OR f.addressee_id = ?) AND f.status = 'accepted' AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
                  ORDER BY f.id",
                 [$userId, $userId, $userId],
             ),
             'incoming' => $this->rows(
                 "SELECT f.id, u.username FROM friendships f
                  JOIN users u ON u.id = f.requester_id
-                 WHERE f.addressee_id = ? AND f.status = 'pending' AND u.deleted_at IS NULL
+                 WHERE f.addressee_id = ? AND f.status = 'pending' AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
                  ORDER BY f.id",
                 [$userId],
             ),
             'outgoing' => $this->rows(
                 "SELECT f.id, u.username FROM friendships f
                  JOIN users u ON u.id = f.addressee_id
-                 WHERE f.requester_id = ? AND f.status = 'pending' AND u.deleted_at IS NULL
+                 WHERE f.requester_id = ? AND f.status = 'pending' AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
                  ORDER BY f.id",
                 [$userId],
             ),
@@ -54,7 +54,7 @@ final class Friendships
     public function request(int $userId, int $targetId): array
     {
         $target = (new UserRepository())->findById($targetId);
-        if ($target === null || $target['deleted_at'] !== null) {
+        if ($target === null || !\app\Users\UserRepository::isActive($target)) {
             throw new AuthException('not_found', 404);
         }
 

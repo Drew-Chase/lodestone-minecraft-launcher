@@ -55,10 +55,10 @@ final class SubscriptionStore
         return $row === false ? null : $row;
     }
 
-    /** A user who has not been deleted. */
+    /** A user who has not been deleted and is not waiting to be deleted. */
     public function userExists(int $userId): bool
     {
-        $statement = Database::pdo()->prepare('SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL');
+        $statement = Database::pdo()->prepare('SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL AND deletion_requested_at IS NULL');
         $statement->execute([$userId]);
 
         return $statement->fetchColumn() !== false;

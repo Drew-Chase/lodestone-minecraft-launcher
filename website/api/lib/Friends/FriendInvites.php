@@ -73,7 +73,7 @@ final class FriendInvites
             Friendships::lockPair($pdo, $userId, $inviterId);
 
             $inviter = (new UserRepository())->findById($inviterId);
-            if ($inviter === null || $inviter['deleted_at'] !== null) {
+            if ($inviter === null || !\app\Users\UserRepository::isActive($inviter)) {
                 throw new AuthException('invalid_invite', 404);
             }
 

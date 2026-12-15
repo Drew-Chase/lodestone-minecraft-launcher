@@ -96,7 +96,7 @@ final class DeviceTokens
 
         $users = new UserRepository();
         $user = $users->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !\app\Users\UserRepository::isActive($user)) {
             throw new AuthException('access_denied', 400);
         }
 

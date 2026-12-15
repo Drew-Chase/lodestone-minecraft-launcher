@@ -128,11 +128,21 @@ final class Instances
         return (int) $ownerId;
     }
 
-    /** Deletes the instance rows. Its blob objects stay in storage for a later cleanup. */
+    /** Deletes the instance rows. Blobs nothing else refers to go with the next sweep (Cleanup::sweepBlobs). */
     public static function delete(int $instanceId): void
     {
         $statement = Database::pdo()->prepare('DELETE FROM instances WHERE id = ?');
         $statement->execute([$instanceId]);
+    }
+
+    /**
+     * Whether the owner's instances are frozen (Lapses) and when they are deleted.
+     *
+     * @return array{frozen: bool, deletes_at: ?string}
+     */
+    private static function lifecycle(int $ownerId): array
+    {
+        return Lapses::state($ownerId);
     }
 
     /** @return array<string, mixed>|null */
@@ -160,6 +170,7 @@ final class Instances
             'owner' => ['username' => $row['owner_username'] === null ? null : (string) $row['owner_username']],
             'latest_version' => $latest,
             'created_at' => Times::iso((string) $row['created_at']),
+            ...self::lifecycle((int) $row['owner_id']),
         ];
     }
 }

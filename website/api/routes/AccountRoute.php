@@ -11,6 +11,12 @@ use app\Http\BearerAuth;
 use app\Http\Body;
 use app\Http\ClientIp;
 use app\Http\Json;
+use app\Auth\AuditLog;
+use app\Auth\PasswordHasher;
+use app\Auth\RefreshTokens;
+use app\Config\Config;
+use app\Mail\Outbox;
+use app\Users\AccountDeletion;
 use app\Users\UserRepository;
 use PDOException;
 use Psr\Http\Message\ResponseInterface;
@@ -30,6 +36,7 @@ final class AccountRoute
         $app->delete('/account/sessions/{id}', [self::class, 'revokeSession'])->add(new BearerAuth());
         $app->post('/account/sessions/revoke-others', [self::class, 'revokeOtherSessions'])->add(new BearerAuth());
         $app->post('/account/username', [self::class, 'username'])->add(new BearerAuth());
+        $app->post('/account/delete', [self::class, 'delete'])->add(new BearerAuth());
     }
 
     /** POST /api/account/username */
@@ -77,6 +84,36 @@ final class AccountRoute
     }
 
     /** POST /api/auth/change-password */
+    /**
+     * POST /api/account/delete: schedules the account's deletion PURGE_DAYS from now. The body carries the current
+     * password for an account that has one; an account without one must have signed in within the last 15 minutes.
+     */
+    public static function delete(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $body = Body::parse($request, optional: true);
+        $password = $body['password'] ?? null;
+        if ($password !== null && !is_string($password)) {
+            throw new AuthException('missing_field', 400);
+        }
+
+        $deletion = new AccountDeletion(
+            new UserRepository(),
+            new PasswordHasher(),
+            new RefreshTokens(),
+            new AuditLog(),
+            new Outbox(),
+            rtrim(Config::need('APP_URL'), '/'),
+        );
+        $purgeAt = $deletion->request(
+            (int) $request->getAttribute('user_id'),
+            (string) $request->getAttribute('family_id'),
+            $password,
+            ClientIp::from($request),
+        );
+
+        return Json::respond($response, ['status' => 'scheduled', 'deletion_purge_at' => $purgeAt], 202);
+    }
+
     public static function changePassword(
         ServerRequestInterface $request,
         ResponseInterface $response,

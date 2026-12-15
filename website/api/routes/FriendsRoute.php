@@ -71,7 +71,7 @@ final class FriendsRoute
         }
 
         $found = UserRepository::validUsername($username) ? (new UserRepository())->findByUsername($username) : null;
-        if ($found === null || $found['deleted_at'] !== null || (int) $found['id'] === $userId) {
+        if ($found === null || !\app\Users\UserRepository::isActive($found) || (int) $found['id'] === $userId) {
             throw new AuthException('not_found', 404);
         }
 

@@ -10,6 +10,7 @@ use app\Devices\Devices;
 use app\Mail\AccountMail;
 use app\Mail\Mailer;
 use app\Mail\Outbox;
+use app\Users\AccountDeletion;
 use app\Users\UserRepository;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -222,6 +223,8 @@ final class AuthService
             $this->users->setPasswordHash($userId, $this->hasher->hash($password));
         }
 
+        $this->deletion()->restoreOnSignIn($user, $ip);
+
         $session = $this->openSession($userId, self::WEB_CLIENT);
         $this->audit->record($userId, 'login', $ip);
 
@@ -240,7 +243,7 @@ final class AuthService
         $userId = $rotated['user_id'];
 
         $user = $this->users->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !UserRepository::isActive($user)) {
             $this->refresh->revokeFamily($rotated['family_id']);
             throw new AuthException('refresh_invalid', 401);
         }
@@ -354,7 +357,7 @@ final class AuthService
         $this->hitOrThrow($bucket, self::LOGIN_LIMIT, self::LOGIN_WINDOW_SECONDS);
 
         $user = $this->users->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !UserRepository::isActive($user)) {
             throw new AuthException('unauthorized', 401);
         }
 
@@ -379,7 +382,7 @@ final class AuthService
     public function currentUser(int $userId): array
     {
         $user = $this->users->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !UserRepository::isActive($user)) {
             throw new AuthException('unauthorized', 401);
         }
 
@@ -496,6 +499,8 @@ final class AuthService
             throw new AuthException('unauthorized', 401);
         }
 
+        $this->deletion()->restoreOnSignIn($user, $ip);
+
         $session = $this->openSession($userId, self::WEB_CLIENT);
         $this->audit->record($userId, 'login_sso', $ip);
 
@@ -518,6 +523,12 @@ final class AuthService
             'refresh_token' => $refresh['token'],
             'family_id' => $refresh['family_id'],
         ];
+    }
+
+    /** Account deletion, with this service's collaborators, for the restore a sign-in makes. */
+    private function deletion(): AccountDeletion
+    {
+        return new AccountDeletion($this->users, $this->hasher, $this->refresh, $this->audit, $this->mailer, $this->appUrl);
     }
 
     /** Formats DATETIME(6) text, stored in UTC, the way UserRepository::toPublic does. */

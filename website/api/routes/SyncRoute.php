@@ -10,8 +10,10 @@ use app\Http\BearerAuth;
 use app\Http\Body;
 use app\Http\Json;
 use app\Storage\BlobStores;
+use app\Sync\Cleanup;
 use app\Sync\GameVersion;
 use app\Sync\Instances;
+use app\Sync\Lapses;
 use app\Sync\Manifest;
 use app\Sync\Quota;
 use app\Sync\Uploads;
@@ -43,6 +45,7 @@ final class SyncRoute
         // Registered before /versions/{versionId}, so "latest" is not read as a version id.
         $app->get('/instances/{id}/versions/latest', [self::class, 'latestVersion'])->add(new BearerAuth());
         $app->get('/instances/{id}/versions/{versionId}', [self::class, 'showVersion'])->add(new BearerAuth());
+        $app->delete('/instances/{id}/versions/{versionId}', [self::class, 'deleteVersion'])->add(new BearerAuth());
     }
 
     /** GET /api/storage */
@@ -118,6 +121,7 @@ final class SyncRoute
         // Only the owner writes the main line. Editors propose through change requests.
         SyncGuard::owner($userId, $instanceId);
         SyncGuard::assertPlan($userId);
+        Lapses::assertWritable($instanceId);
 
         $store = BlobStores::current();
 
@@ -233,5 +237,18 @@ final class SyncRoute
         }
 
         return Json::respond($response, $version);
+    }
+
+    /** DELETE /api/instances/{id}/versions/{versionId}: removes an old version. The owner only, and never the head. */
+    public static function deleteVersion(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::owner($userId, $instanceId);
+        $versionId = SyncGuard::id($args, 'versionId');
+
+        Cleanup::deleteVersion($instanceId, $versionId);
+
+        return $response->withStatus(204);
     }
 }

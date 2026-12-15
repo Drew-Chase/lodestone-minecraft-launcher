@@ -25,7 +25,7 @@ final class Gate
     public static function active(int $userId): array
     {
         $user = (new UserRepository())->findById($userId);
-        if ($user === null || $user['deleted_at'] !== null) {
+        if ($user === null || !UserRepository::isActive($user)) {
             throw new AuthException('unauthorized', 401);
         }
 

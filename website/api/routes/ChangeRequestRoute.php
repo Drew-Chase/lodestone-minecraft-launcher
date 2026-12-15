@@ -11,6 +11,7 @@ use app\Http\Json;
 use app\Storage\BlobStores;
 use app\Sync\Access;
 use app\Sync\ChangeRequests;
+use app\Sync\Lapses;
 use app\Sync\Manifest;
 use app\Sync\RequestDetail;
 use app\Sync\RequestMerge;
@@ -211,6 +212,7 @@ final class ChangeRequestRoute
         $userId = SyncGuard::account($request, verified: true);
         $instanceId = SyncGuard::id($args);
         SyncGuard::owner($userId, $instanceId);
+        Lapses::assertWritable($instanceId);
         $requestId = SyncGuard::id($args, 'requestId');
 
         $body = Body::parse($request, optional: true);
@@ -263,6 +265,7 @@ final class ChangeRequestRoute
         $instanceId = SyncGuard::id($args);
         SyncGuard::writer($userId, $instanceId);
         SyncGuard::assertPlan($userId);
+        Lapses::assertWritable($instanceId);
         BlobStores::current();
         SyncGuard::limitUploadStarts($userId);
 
