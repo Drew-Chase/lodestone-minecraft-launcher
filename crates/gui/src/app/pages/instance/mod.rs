@@ -10,6 +10,7 @@
 
 pub mod activity;
 pub mod browser;
+pub mod cloud;
 pub mod content;
 pub mod files;
 pub(crate) mod format;
@@ -91,6 +92,8 @@ pub enum Message {
     Screenshots(screenshots::Message),
     Logs(logs::Message),
     Settings(settings::Message),
+    /// A message of the Cloud tab. The root carries out every one, the form edits included.
+    Cloud(cloud::Message),
     /// A message of the Versions tab. The root carries out the moves and the records before the page sees them.
     Versions(versions::Message),
     /// The instance folder was read. Stale when `generation` has moved on.
@@ -149,6 +152,8 @@ pub struct InstancePage {
     logs: logs::State,
     settings: settings::State,
     versions: versions::State,
+    /// The Cloud tab, which the root fills in.
+    cloud: cloud::State,
     /// The run whose console the Logs tab shows, when the runs panel opened one. `None` shows the
     /// newest run.
     console_run: Option<u64>,
@@ -200,6 +205,7 @@ impl InstancePage {
         self.screenshots = screenshots::State::default();
         self.logs = logs::State::default();
         self.versions = versions::State::default();
+        self.cloud = cloud::State::default();
         self.tab = Tab::Content;
         self.console_run = None;
         self.watch_pending.clear();
@@ -228,6 +234,11 @@ impl InstancePage {
     /// The release the Versions tab lists, for the root to read when it prepares an update.
     pub fn versions(&self) -> &versions::State {
         &self.versions
+    }
+
+    /// The Cloud tab's state, which the root fills in as the API answers.
+    pub fn cloud_mut(&mut self) -> &mut cloud::State {
+        &mut self.cloud
     }
 
     /// The Versions tab's state, for the root to mark the release an update is prepared for.
@@ -309,7 +320,8 @@ impl InstancePage {
             | Message::LaunchNew(_)
             | Message::AddMods
             | Message::Unlock(_)
-            | Message::Lock(_) => Task::none(),
+            | Message::Lock(_)
+            | Message::Cloud(_) => Task::none(),
             // Results for an instance the page no longer shows, and ticks the
             // Logs tab no longer needs.
             Message::Scanned { .. }

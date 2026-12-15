@@ -251,6 +251,8 @@ pub struct LodestoneLauncher {
     coop_sync_open: bool,
     /// The Lodestone account: its device sign-in, and the session it holds in memory. See `lodestone_account`.
     lodestone: lodestone_account::LodestoneAccount,
+    /// The instances' cloud links and the push and pull jobs under way.
+    cloud: cloud::Cloud,
     /// The export dialog, while it is open. It sits above the page, beside the alerts.
     export: Option<export::Dialog>,
     /// The migration wizard of an in-place modpack update, while it is open. It sits above the page, beside the export dialog.
@@ -340,6 +342,7 @@ impl Default for LodestoneLauncher {
             join_dialog: None,
             coop_sync_open: false,
             lodestone: lodestone_account::LodestoneAccount::default(),
+            cloud: cloud::Cloud::default(),
             export: None,
             pack_wizard: None,
             import: None,

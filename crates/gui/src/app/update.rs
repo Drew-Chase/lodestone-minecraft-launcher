@@ -351,7 +351,8 @@ impl LodestoneLauncher {
                     .instance_page
                     .update(InstanceMessage::TabSelected(tab))
                     .map(LodestoneAppMessage::Instance);
-                Task::batch([select, self.mods_checks_due(), self.modgrade_due(), self.load_instance_activity()])
+                let cloud = if tab == Tab::Cloud { self.open_cloud_tab() } else { Task::none() };
+                Task::batch([select, self.mods_checks_due(), self.modgrade_due(), self.load_instance_activity(), cloud])
             }
             // An in-place update is writing the mods folder, so the mods cannot be switched or removed until it ends.
             LodestoneAppMessage::Instance(InstanceMessage::Mods(
@@ -376,6 +377,8 @@ impl LodestoneLauncher {
             LodestoneAppMessage::Files(message) => self.file_message(message),
             LodestoneAppMessage::DependencyConflict(conflict) => self.ask_dependency_conflict(conflict),
             LodestoneAppMessage::UnlockAnswered { id, confirmed } => self.unlock_answered(id, confirmed),
+            LodestoneAppMessage::Instance(InstanceMessage::Cloud(message)) => self.cloud_tab(message),
+            LodestoneAppMessage::Cloud(message) => self.cloud(message),
             LodestoneAppMessage::Instance(message) => self.instance_page.update(message).map(LodestoneAppMessage::Instance),
             LodestoneAppMessage::DatabaseReady(Ok(db)) => {
                 info!("Launcher database ready");
@@ -408,6 +411,7 @@ impl LodestoneLauncher {
                     self.load_kept_checks(),
                     self.load_added_content(),
                     self.load_world_pins(),
+                    self.load_cloud_links(),
                     self.load_notifications(),
                     self.portable_database_ready(),
                 ])

@@ -94,6 +94,8 @@ pub enum LodestoneAppMessage {
     CoopSync(CoopSyncMessage),
     /// The Lodestone account's sign-in: what its task reports, and the card's actions the root hands on.
     LodestoneAccount(crate::app::lodestone_account::Message),
+    /// What the cloud jobs (links, push, pull and request reviews) report.
+    Cloud(crate::app::cloud::Message),
     /// The export dialog: its fields, its folder listing, and the export it starts.
     Export(ExportMessage),
     /// The server pack wizard: its steps, the scan and the export it runs, and the choices it remembers.

@@ -219,6 +219,14 @@ impl<'a, Message: Clone + 'a> TextButton<'a, Message> {
         self.disabled = disabled;
         self
     }
+
+    /// Sends `on_press` when it is `Some`, and is disabled when it is `None`, as iced's own button does.
+    pub fn on_press_maybe(self, on_press: Option<Message>) -> Self {
+        match on_press {
+            Some(message) => self.on_press(message),
+            None => self.disabled(true),
+        }
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<TextButton<'a, Message>> for Element<'a, Message, Theme, BaseRenderer> {

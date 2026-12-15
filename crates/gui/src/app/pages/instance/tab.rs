@@ -15,17 +15,20 @@ pub enum Tab {
     Worlds,
     Screenshots,
     Logs,
+    /// The instance's cloud copy: the link, push and pull, and the change requests.
+    Cloud,
     Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::Content,
         Tab::Files,
         Tab::Versions,
         Tab::Worlds,
         Tab::Screenshots,
         Tab::Logs,
+        Tab::Cloud,
         Tab::Settings,
     ];
 
@@ -37,6 +40,7 @@ impl Tab {
             Tab::Worlds => lang::t("instance.tab.worlds"),
             Tab::Screenshots => lang::t("instance.tab.screenshots"),
             Tab::Logs => lang::t("instance.tab.logs"),
+            Tab::Cloud => lang::t("instance.tab.cloud"),
             Tab::Settings => lang::t("instance.tab.settings"),
         }
     }

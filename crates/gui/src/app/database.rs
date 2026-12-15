@@ -5,6 +5,7 @@
 pub mod activity;
 mod added_content;
 mod cache;
+mod cloud_links;
 mod mod_checks;
 mod modgrade;
 mod notifications;
@@ -171,7 +172,6 @@ impl Database {
         .map_err(|error| error.to_string())
     }
 
-    /// Writes a new instance row and the mods it was installed with, in one transaction. The caller has already
     /// Saves the game an instance runs: its Minecraft version, loader, launch version and Java runtime. A cloud pull moves an
     /// instance onto the game of the version it lays down.
     pub async fn set_game(&self, instance: &Instance) -> Result<(), String> {
@@ -188,6 +188,7 @@ impl Database {
             .map_err(|error| error.to_string())
     }
 
+    /// Writes a new instance row and the mods it was installed with, in one transaction. The caller has already
     /// created the folder and written its files.
     pub async fn insert_instance(&self, instance: &Instance, sources: &[ModSource]) -> Result<(), String> {
         self.insert_instance_with_files(instance, sources, &[]).await
@@ -262,7 +263,7 @@ impl Database {
             .map_err(|error| error.to_string())
     }
 
-    /// Deletes an instance's row, and the mod records, the pack's file records, cached hashes, world pins and added content it holds. The caller
+    /// Deletes an instance's row, and the mod records, the pack's file records, cached hashes, world pins, cloud link and added content it holds. The caller
     /// removes its folder; nothing else refers to the row.
     pub async fn delete_instance(&self, id: &str) -> Result<(), String> {
         sqlx::query("DELETE FROM mod_activity WHERE instance_id = ?")
@@ -291,6 +292,11 @@ impl Database {
             .await
             .map_err(|error| error.to_string())?;
         sqlx::query("DELETE FROM world_pins WHERE instance_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| error.to_string())?;
+        sqlx::query("DELETE FROM cloud_links WHERE instance_id = ?")
             .bind(id)
             .execute(&self.pool)
             .await

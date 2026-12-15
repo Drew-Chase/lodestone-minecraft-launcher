@@ -95,7 +95,10 @@ fn sample_files() -> InstanceFiles {
 #[test]
 fn all_tabs_have_labels() {
     let labels: Vec<_> = Tab::ALL.iter().map(|tab| tab.label()).collect();
-    assert_eq!(labels, ["Content", "Files", "Versions", "Worlds", "Screenshots", "Logs", "Settings"]);
+    assert_eq!(
+        labels,
+        ["Content", "Files", "Versions", "Worlds", "Screenshots", "Logs", "Cloud", "Settings"]
+    );
 }
 
 #[test]
@@ -105,7 +108,7 @@ fn the_versions_tab_is_shown_only_for_an_instance_that_came_from_a_platform() {
     let mut installed = aether();
     installed.source_platform = Some("modrinth".to_string());
     assert!(Tab::visible(Some(&installed)).contains(&Tab::Versions));
-    assert_eq!(Tab::visible(Some(&local)).len(), 6, "the other tabs stay");
+    assert_eq!(Tab::visible(Some(&local)).len(), 7, "the other tabs stay");
 }
 
 #[test]

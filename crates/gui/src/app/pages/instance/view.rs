@@ -139,6 +139,7 @@ impl InstancePage {
             Tab::Worlds => self.worlds.view(&instance.id, pins).map(Message::Worlds),
             Tab::Screenshots => screenshots::view(&self.screenshots).map(Message::Screenshots),
             Tab::Logs => self.logs.view(console).map(Message::Logs),
+            Tab::Cloud => self.cloud.view().map(Message::Cloud),
             Tab::Settings => self
                 .settings
                 .view(instance, &self.folder, crate::app::components::page::is_narrow(viewport.width), accounts)

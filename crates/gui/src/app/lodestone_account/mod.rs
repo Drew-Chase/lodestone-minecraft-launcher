@@ -170,7 +170,6 @@ impl LodestoneAccount {
     }
 
     /// The tokens, for a job that calls the API as the account.
-    #[allow(dead_code, reason = "the push engine takes it once roadmap 3.6 wires it to the instance page")]
     pub fn tokens(&self) -> TokenSource {
         self.tokens.clone()
     }
