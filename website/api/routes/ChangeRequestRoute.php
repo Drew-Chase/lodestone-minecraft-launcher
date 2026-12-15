@@ -38,6 +38,8 @@ final class ChangeRequestRoute
         $app->get("$base/{requestId}", [self::class, 'show'])->add(new BearerAuth());
         $app->post("$base/{requestId}/uploads", [self::class, 'update'])->add(new BearerAuth());
         $app->post("$base/{requestId}/comments", [self::class, 'comment'])->add(new BearerAuth());
+        $app->patch("$base/{requestId}/comments/{commentId}", [self::class, 'editComment'])->add(new BearerAuth());
+        $app->delete("$base/{requestId}/comments/{commentId}", [self::class, 'deleteComment'])->add(new BearerAuth());
         $app->post("$base/{requestId}/close", [self::class, 'close'])->add(new BearerAuth());
         $app->post("$base/{requestId}/reopen", [self::class, 'reopen'])->add(new BearerAuth());
         $app->post("$base/{requestId}/merge", [self::class, 'merge'])->add(new BearerAuth());
@@ -130,6 +132,35 @@ final class ChangeRequestRoute
         $comment = RequestDetail::comment($instanceId, $requestId, $userId, $body['body'] ?? null);
 
         return Json::respond($response, ['comment' => $comment], 201);
+    }
+
+    /** PATCH /api/instances/{id}/change-requests/{requestId}/comments/{commentId} */
+    public static function editComment(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::role($userId, $instanceId);
+        $requestId = SyncGuard::id($args, 'requestId');
+        $commentId = SyncGuard::id($args, 'commentId');
+
+        $body = Body::parse($request, optional: true);
+        $comment = RequestDetail::editComment($instanceId, $requestId, $commentId, $userId, $body['body'] ?? null);
+
+        return Json::respond($response, ['comment' => $comment]);
+    }
+
+    /** DELETE /api/instances/{id}/change-requests/{requestId}/comments/{commentId} */
+    public static function deleteComment(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        $role = SyncGuard::role($userId, $instanceId);
+        $requestId = SyncGuard::id($args, 'requestId');
+        $commentId = SyncGuard::id($args, 'commentId');
+
+        RequestDetail::deleteComment($instanceId, $requestId, $commentId, $userId, $role === Access::OWNER);
+
+        return $response->withStatus(204);
     }
 
     /** POST /api/instances/{id}/change-requests/{requestId}/close */

@@ -191,6 +191,44 @@ final class ChangeRequestRouteTest extends DatabaseTestCase
         $this->assertError($this->call('POST', $this->path($request, 'comments'), ['body' => 'hi'], as: $other), 404, 'not_found');
     }
 
+    public function test_only_the_author_edits_a_comment(): void
+    {
+        $request = $this->body($this->propose($this->editor, 'One', [$this->file('a.txt', 'x', 1)]))['change_request'];
+        $comment = $this->body($this->call('POST', $this->path($request, 'comments'), ['body' => 'First'], as: $this->viewer))['comment'];
+        $path = $this->path($request, "comments/{$comment['id']}");
+
+        $edited = $this->call('PATCH', $path, ['body' => 'Second'], as: $this->viewer);
+        $this->assertSame(200, $edited->getStatusCode(), (string) $edited->getBody());
+        self::assertSame('Second', $this->body($edited)['comment']['body']);
+        self::assertSame($comment['id'], $this->body($edited)['comment']['id']);
+
+        $this->assertError($this->call('PATCH', $path, ['body' => 'Mine now'], as: $this->owner), 403, 'forbidden');
+        $this->assertError($this->call('PATCH', $path, ['body' => ''], as: $this->viewer), 400, 'invalid_comment');
+        $this->assertError($this->call('PATCH', $this->path($request, 'comments/999999'), ['body' => 'x'], as: $this->viewer), 404, 'not_found');
+
+        $other = $this->member('other@example.test', 'Other', true, 'solo');
+        $this->assertError($this->call('PATCH', $path, ['body' => 'x'], as: $other), 404, 'not_found');
+
+        $detail = $this->body($this->call('GET', $this->path($request), as: $this->editor));
+        self::assertSame(['Second'], array_column($detail['comments'], 'body'));
+    }
+
+    public function test_the_author_or_the_owner_deletes_a_comment(): void
+    {
+        $request = $this->body($this->propose($this->editor, 'One', [$this->file('a.txt', 'x', 1)]))['change_request'];
+        $first = $this->body($this->call('POST', $this->path($request, 'comments'), ['body' => 'One'], as: $this->viewer))['comment'];
+        $second = $this->body($this->call('POST', $this->path($request, 'comments'), ['body' => 'Two'], as: $this->viewer))['comment'];
+
+        $this->assertError($this->call('DELETE', $this->path($request, "comments/{$first['id']}"), as: $this->editor), 403, 'forbidden');
+
+        $this->assertSame(204, $this->call('DELETE', $this->path($request, "comments/{$first['id']}"), as: $this->viewer)->getStatusCode());
+        $this->assertSame(204, $this->call('DELETE', $this->path($request, "comments/{$second['id']}"), as: $this->owner)->getStatusCode());
+        $this->assertError($this->call('DELETE', $this->path($request, "comments/{$first['id']}"), as: $this->viewer), 404, 'not_found');
+
+        $detail = $this->body($this->call('GET', $this->path($request), as: $this->editor));
+        self::assertSame([], $detail['comments']);
+    }
+
     public function test_the_author_or_the_owner_closes_and_reopens(): void
     {
         $request = $this->body($this->propose($this->editor, 'One', [$this->file('a.txt', 'x', 1)]))['change_request'];

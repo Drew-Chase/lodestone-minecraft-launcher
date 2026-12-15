@@ -131,6 +131,68 @@ final class RequestDetail
         throw new AuthException('not_found', 404);
     }
 
+    /**
+     * Replaces the body of a comment. Only its author may, while the request exists.
+     *
+     * @return array<string, mixed>
+     * @throws AuthException not_found (404), forbidden (403), invalid_comment (400)
+     */
+    public static function editComment(int $instanceId, int $requestId, int $commentId, int $userId, mixed $body): array
+    {
+        if (!Text::valid($body, self::COMMENT_MAX_CHARACTERS, multiline: true)) {
+            throw new AuthException('invalid_comment', 400);
+        }
+
+        ChangeRequests::row($instanceId, $requestId);
+        if (self::commentAuthor($requestId, $commentId) !== $userId) {
+            throw new AuthException('forbidden', 403);
+        }
+
+        Database::pdo()
+            ->prepare('UPDATE change_request_comments SET body = ?, updated_at = CURRENT_TIMESTAMP(6) WHERE id = ?')
+            ->execute([$body, $commentId]);
+
+        foreach (self::comments($requestId) as $comment) {
+            if ($comment['id'] === $commentId) {
+                return $comment;
+            }
+        }
+
+        throw new AuthException('not_found', 404);
+    }
+
+    /**
+     * Deletes a comment. Its author may, and so may the instance's owner, who keeps the discussion on their instance in order.
+     *
+     * @throws AuthException not_found (404), forbidden (403)
+     */
+    public static function deleteComment(int $instanceId, int $requestId, int $commentId, int $userId, bool $owner): void
+    {
+        ChangeRequests::row($instanceId, $requestId);
+        if (!$owner && self::commentAuthor($requestId, $commentId) !== $userId) {
+            throw new AuthException('forbidden', 403);
+        }
+
+        Database::pdo()->prepare('DELETE FROM change_request_comments WHERE id = ? AND request_id = ?')->execute([$commentId, $requestId]);
+    }
+
+    /**
+     * The author of the request's comment `commentId`.
+     *
+     * @throws AuthException not_found (404) when the request has no such comment
+     */
+    private static function commentAuthor(int $requestId, int $commentId): int
+    {
+        $statement = Database::pdo()->prepare('SELECT author_id FROM change_request_comments WHERE id = ? AND request_id = ?');
+        $statement->execute([$commentId, $requestId]);
+        $author = $statement->fetchColumn();
+        if ($author === false) {
+            throw new AuthException('not_found', 404);
+        }
+
+        return (int) $author;
+    }
+
     /** @return list<array<string, mixed>> Oldest first. */
     private static function comments(int $requestId): array
     {
