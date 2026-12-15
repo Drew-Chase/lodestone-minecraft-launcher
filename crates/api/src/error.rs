@@ -126,6 +126,7 @@ error_codes! {
     InvalidTitle = "invalid_title",
     InvalidDescription = "invalid_description",
     InvalidComment = "invalid_comment",
+    InvalidReview = "invalid_review",
     InvalidBaseVersion = "invalid_base_version",
     InvalidStatus = "invalid_status",
     RequestClosed = "request_closed",

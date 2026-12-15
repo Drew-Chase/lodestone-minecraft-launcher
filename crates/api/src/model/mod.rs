@@ -9,7 +9,8 @@ pub mod sync;
 pub use account::{ActiveSession, Device, Devices, User};
 pub use auth::{DeviceCode, DeviceGrant, DeviceInfo, GrantedDevice, Session};
 pub use requests::{
-    Author, BeginRequest, ChangeRequest, Comment, Committed, DiffEntry, DiffSide, Merged, RequestDetail, RequestDiff, RequestStatus, Resolution, Side,
+    Author, BeginRequest, ChangeRequest, Comment, Committed, DiffEntry, DiffSide, Merged, RequestDetail, RequestDiff, RequestStatus, Resolution,
+    Review, ReviewCounts, ReviewState, Side,
 };
 pub use sync::{
     BeginUpload, BlobUpload, Instance, Loader, ManifestFile, Owner, Role, Storage, UploadSession, UploadUrls, VersionDetail, VersionFile,

@@ -5,7 +5,9 @@ use serde_json::json;
 
 use super::{Client, segment};
 use crate::error::Error;
-use crate::model::{BeginRequest, ChangeRequest, Comment, Committed, Merged, RequestDetail, RequestStatus, Resolution, UploadSession};
+use crate::model::{
+    BeginRequest, ChangeRequest, Comment, Committed, Merged, RequestDetail, RequestStatus, Resolution, Review, ReviewState, UploadSession,
+};
 
 impl Client {
     /// Commits an upload and returns what it wrote: a version for an upload of the main line, a request for a proposal.
@@ -66,6 +68,33 @@ impl Client {
     /// Deletes the caller's own comment, or any comment on an instance the caller owns.
     pub async fn delete_comment(&self, access_token: &str, instance_id: u64, request_id: u64, comment_id: u64) -> Result<(), Error> {
         let path = format!("/instances/{instance_id}/change-requests/{request_id}/comments/{comment_id}");
+        self.empty(self.request(Method::DELETE, &path, Some(access_token))).await
+    }
+
+    /// Approves a request or asks for changes, with an optional note, replacing the caller's earlier review. An owner or
+    /// editor other than the author may, while the request is open.
+    pub async fn review_request(
+        &self,
+        access_token: &str,
+        instance_id: u64,
+        request_id: u64,
+        state: ReviewState,
+        body: Option<&str>,
+    ) -> Result<Review, Error> {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            review: Review,
+        }
+        let path = format!("/instances/{instance_id}/change-requests/{request_id}/reviews");
+        let request = self
+            .request(Method::POST, &path, Some(access_token))
+            .json(&json!({ "state": state, "body": body }));
+        Ok(self.json::<Answer>(request).await?.review)
+    }
+
+    /// Withdraws the caller's review of a request.
+    pub async fn withdraw_review(&self, access_token: &str, instance_id: u64, request_id: u64) -> Result<(), Error> {
+        let path = format!("/instances/{instance_id}/change-requests/{request_id}/reviews");
         self.empty(self.request(Method::DELETE, &path, Some(access_token))).await
     }
 

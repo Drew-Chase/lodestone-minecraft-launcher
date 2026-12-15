@@ -86,3 +86,38 @@ fn an_update_leaves_out_the_title_it_keeps_but_sends_a_null_base() {
     assert!(value["loader_version"].is_null());
     assert_eq!(value["loader"], "vanilla");
 }
+
+#[test]
+fn a_request_reads_its_review_counts_and_defaults_them_when_absent() {
+    let request: ChangeRequest = serde_json::from_str(REQUEST).unwrap();
+    assert_eq!(request.reviews, ReviewCounts::default());
+
+    let counted = REQUEST.replace(r#""file_count""#, r#""reviews": {"approved": 2, "changes_requested": 1}, "file_count""#);
+    let request: ChangeRequest = serde_json::from_str(&counted).unwrap();
+    assert_eq!(
+        request.reviews,
+        ReviewCounts {
+            approved: 2,
+            changes_requested: 1
+        }
+    );
+}
+
+#[test]
+fn a_review_reads_its_state_and_staleness() {
+    let review: Review = serde_json::from_str(
+        r#"{"author": {"username": "Ada_L"}, "state": "changes_requested", "body": "Drop b", "stale": true,
+            "created_at": "x", "updated_at": "y"}"#,
+    )
+    .unwrap();
+    assert_eq!(review.state, ReviewState::ChangesRequested);
+    assert!(review.stale);
+    assert_eq!(review.body.as_deref(), Some("Drop b"));
+
+    let unknown: Review = serde_json::from_str(
+        r#"{"author": {"username": null}, "state": "commented", "body": null, "stale": false, "created_at": "x", "updated_at": "y"}"#,
+    )
+    .unwrap();
+    assert_eq!(unknown.state, ReviewState::Unknown);
+    assert_eq!(serde_json::to_value(ReviewState::Approved).unwrap(), "approved");
+}

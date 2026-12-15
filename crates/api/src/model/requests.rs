@@ -52,6 +52,9 @@ pub struct ChangeRequest {
     pub file_count: u64,
     pub total_bytes: u64,
     pub merged_version_id: Option<u64>,
+    /// Current approvals and requests for changes (stale reviews are not counted).
+    #[serde(default)]
+    pub reviews: ReviewCounts,
     pub created_at: String,
     pub updated_at: String,
     pub closed_at: Option<String>,
@@ -109,6 +112,38 @@ pub struct RequestDetail {
     pub diff: RequestDiff,
     /// Oldest first.
     pub comments: Vec<Comment>,
+    /// One standing review per reviewer, by last change.
+    #[serde(default)]
+    pub reviews: Vec<Review>,
+}
+
+/// What a reviewer says of a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    Approved,
+    ChangesRequested,
+    /// A state this client does not know yet.
+    #[serde(other)]
+    Unknown,
+}
+
+/// A reviewer's standing review. A new proposal makes it `stale` until its reviewer reviews again.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Review {
+    pub author: Author,
+    pub state: ReviewState,
+    pub body: Option<String>,
+    pub stale: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// How many current reviews approve a request or ask for changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct ReviewCounts {
+    pub approved: u64,
+    pub changes_requested: u64,
 }
 
 /// The body that opens a request, or sends an open one a new proposal: the whole file list, the game and the base.
