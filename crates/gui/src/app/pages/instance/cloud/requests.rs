@@ -5,6 +5,7 @@ use iced::widget::{Space, Text, column, row, text_input};
 use iced::{Element, Fill, Padding, alignment};
 use lodestone_api::model::{ChangeRequest, DiffEntry, DiffSide, RequestDetail, RequestStatus, Side};
 
+use super::reviews::counts_line;
 use super::view::{cell, heading, muted, retry, subheading};
 use super::{Conflict, Load, Message, State};
 use crate::app::cloud::link::LinkRole;
@@ -104,6 +105,9 @@ impl State {
         }
 
         page = page.push(panel::hairline());
+        page = page.push(self.reviews_section(detail, idle));
+
+        page = page.push(panel::hairline());
         page = page.push(subheading(lang::t("cloud.requests.comments")));
         if detail.comments.is_empty() {
             page = page.push(muted(lang::t("cloud.requests.no_comments")));
@@ -146,22 +150,26 @@ impl State {
 /// One row of the open list.
 fn request_row(request: &ChangeRequest) -> Element<'_, Message> {
     let author = request.author.username.as_deref().unwrap_or("?");
+    let mut summary = column![
+        Text::new(request.title.as_str())
+            .size(14)
+            .font(fonts::Inter::SEMI_BOLD)
+            .color(color::text_headline()),
+        Text::new(lang::t_with(
+            "cloud.requests.by",
+            &[("author", author), ("id", request.id.to_string().as_str())]
+        ))
+        .size(12)
+        .color(color::text_muted()),
+    ]
+    .spacing(2)
+    .width(Fill);
+    if let Some(counts) = counts_line(request.reviews) {
+        summary = summary.push(Text::new(counts).size(12).color(color::text_muted()));
+    }
     TextButton::content(
         row![
-            column![
-                Text::new(request.title.as_str())
-                    .size(14)
-                    .font(fonts::Inter::SEMI_BOLD)
-                    .color(color::text_headline()),
-                Text::new(lang::t_with(
-                    "cloud.requests.by",
-                    &[("author", author), ("id", request.id.to_string().as_str())]
-                ))
-                .size(12)
-                .color(color::text_muted()),
-            ]
-            .spacing(2)
-            .width(Fill),
+            summary,
             cell(chip(status_label(request.status)), STATUS_WIDTH),
             cell(
                 Text::new(format_bytes(request.total_bytes)).size(12).color(color::text_muted()),

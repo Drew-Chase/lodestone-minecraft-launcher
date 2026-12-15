@@ -4,11 +4,12 @@
 //! (`app/cloud/actions.rs` and `review.rs`), which fills the tab in through its setters as the answers land.
 
 mod requests;
+mod reviews;
 mod view;
 
 use std::collections::BTreeMap;
 
-use lodestone_api::model::{ChangeRequest, Instance as CloudInstance, RequestDetail, Resolution, Side};
+use lodestone_api::model::{ChangeRequest, Instance as CloudInstance, RequestDetail, Resolution, ReviewState, Side};
 
 use crate::app::cloud::link::{CloudLink, LinkRole};
 
@@ -115,6 +116,10 @@ pub enum Message {
     PickGame(Side),
     CloseRequest,
     ReopenRequest,
+    /// Approves the request shown or asks for changes, with the comment box as the note.
+    Review(ReviewState),
+    /// Withdraws the account's review of the request shown.
+    WithdrawReview,
 }
 
 impl Message {

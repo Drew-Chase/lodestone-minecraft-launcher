@@ -1,4 +1,4 @@
-//! The root's side of the change requests on the Cloud tab: the list, one request in full, comments, closing and the owner's
+//! The root's side of the change requests on the Cloud tab: the list, one request in full, comments, reviews, closing and the owner's
 //! merge, with its conflict choices.
 
 use iced::Task;
@@ -93,6 +93,30 @@ impl LodestoneLauncher {
                         Action::Close => client.close_request(&token, cloud_id, request_id).await.map(drop),
                         Action::Reopen => client.reopen_request(&token, cloud_id, request_id).await.map(drop),
                     }
+                })
+            }
+            TabMessage::Review(state) => {
+                let Some((request_id, comment, _)) = shown else {
+                    return Task::none();
+                };
+                // Text in the comment box goes with the review as its note, as it does on a code review.
+                let note = Some(comment.trim().to_owned()).filter(|note| !note.is_empty());
+                if note.is_some() {
+                    self.instance_page.cloud_mut().clear_comment();
+                }
+                self.request_call(&instance.id, request_id, move |client, token| async move {
+                    client
+                        .review_request(&token, cloud_id, request_id, state, note.as_deref())
+                        .await
+                        .map(drop)
+                })
+            }
+            TabMessage::WithdrawReview => {
+                let Some((request_id, ..)) = shown else {
+                    return Task::none();
+                };
+                self.request_call(&instance.id, request_id, move |client, token| async move {
+                    client.withdraw_review(&token, cloud_id, request_id).await
                 })
             }
             TabMessage::Merge => {

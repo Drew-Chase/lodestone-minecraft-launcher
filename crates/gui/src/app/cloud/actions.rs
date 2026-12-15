@@ -320,19 +320,19 @@ impl LodestoneLauncher {
             move |result| {
                 LodestoneAppMessage::Cloud(Message::Pushed {
                     instance_id: done_id.clone(),
-                    result,
+                    result: result.map(Box::new),
                 })
             },
         )
     }
 
-    fn pushed(&mut self, instance_id: &str, result: Result<Committed, push::PushError>) -> Task<LodestoneAppMessage> {
+    fn pushed(&mut self, instance_id: &str, result: Result<Box<Committed>, push::PushError>) -> Task<LodestoneAppMessage> {
         self.cloud.end_job(instance_id);
         let on_screen = self.instance_page.instance().is_some_and(|shown| shown.id == instance_id);
         if on_screen {
             self.instance_page.cloud_mut().set_job(None);
         }
-        match result {
+        match result.map(|committed| *committed) {
             Ok(Committed::Version { version }) => {
                 if let Some(link) = self.cloud.link(instance_id) {
                     let synced = link.synced(version.id, now());

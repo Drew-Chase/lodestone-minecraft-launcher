@@ -225,7 +225,7 @@ pub enum Message {
     },
     Pushed {
         instance_id: String,
-        result: Result<Committed, PushError>,
+        result: Result<Box<Committed>, PushError>,
     },
     /// The instance was moved onto the game of the version `version_id`, ready for its pull.
     GameReady {
