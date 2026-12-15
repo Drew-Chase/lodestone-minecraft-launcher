@@ -1,5 +1,7 @@
 //! The HTTP side: one method per route, each sending JSON and reading the answer into its model.
 
+mod requests;
+
 use reqwest::header::{AUTHORIZATION, HeaderName};
 use reqwest::{Method, RequestBuilder};
 use serde::de::DeserializeOwned;
