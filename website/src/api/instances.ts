@@ -20,6 +20,10 @@ export interface Instance {
     owner: { username: string | null };
     latest_version: Version | null;
     created_at: string;
+    /** True while the owner has no plan with storage, or is deleting their account. */
+    frozen: boolean;
+    /** When a frozen instance is deleted from the cloud, or null. */
+    deletes_at: string | null;
 }
 
 export interface FileEntry {

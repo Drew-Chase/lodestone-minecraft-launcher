@@ -25,6 +25,8 @@ export default function LoginPage() {
     const [params] = useSearchParams();
     const next = safeNextPath(params.get("next"));
     const ssoError = SSO_ERRORS.get(params.get("error") ?? "") ?? null;
+    // Set by the account page after a deletion request, with the purge date as the browser shows dates.
+    const deletedUntil = params.get("deleted");
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -49,6 +51,11 @@ export default function LoginPage() {
         <AuthLayout>
             <h1 className="acct-title">Sign in</h1>
             {ssoError && <p className="acct-alert" role="alert">{ssoError}</p>}
+            {deletedUntil && (
+                <p className="acct-status" role="status">
+                    Your account will be deleted on {deletedUntil}. Sign in before then to keep it.
+                </p>
+            )}
             <SsoButtons next={next}/>
             <form className="acct-form" onSubmit={onSubmit} aria-busy={busy}>
                 <Field

@@ -121,6 +121,16 @@ function InstanceList({instances, managedId, onManage}: InstanceListProps) {
                                     {instance.name}
                                 </Link>
                                 <RoleBadge role={instance.role}/>
+                                {instance.frozen && (
+                                    <span
+                                        className="chip amber"
+                                        title={instance.deletes_at
+                                            ? `No new versions. Deleted from the cloud on ${new Date(instance.deletes_at).toLocaleDateString()} unless the owner picks a plan.`
+                                            : "No new versions until the owner picks a plan."}
+                                    >
+                                        Frozen
+                                    </span>
+                                )}
                             </div>
                             <p className="fs-meta">
                                 <span>Owner {ownerName}</span>

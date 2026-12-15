@@ -35,3 +35,17 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
         auth: true,
     });
 }
+
+export interface DeletionScheduled {
+    status: "scheduled";
+    deletion_purge_at: string;
+}
+
+// Schedules the account's deletion. An account without a password sends none, and must have signed in recently.
+export function deleteAccount(password: string): Promise<DeletionScheduled> {
+    return apiRequest<DeletionScheduled>("/api/account/delete", {
+        method: "POST",
+        body: password === "" ? {} : {password},
+        auth: true,
+    });
+}

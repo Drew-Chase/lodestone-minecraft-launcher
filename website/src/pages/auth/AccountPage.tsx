@@ -8,6 +8,7 @@ import type {User} from "../../api/types.ts";
 import {useAuth} from "../../auth/useAuth.ts";
 import {useCooldown} from "../../hooks/useCooldown.ts";
 import ChangePasswordForm from "./ChangePasswordForm.tsx";
+import DeleteAccountCard from "./DeleteAccountCard.tsx";
 import SessionsCard from "../../components/auth/SessionsCard.tsx";
 import UsernameCard from "../social/UsernameCard.tsx";
 import MinecraftCard from "../social/MinecraftCard.tsx";
@@ -116,6 +117,14 @@ export default function AccountPage() {
         navigate("/login", {replace: true});
     }
 
+    // The server ended every session, so the sign-out here only clears this browser's copy.
+    async function onDeleted(purgeAt: string) {
+        setSigningOut(true);
+        await signOut();
+        const date = new Date(purgeAt).toLocaleDateString();
+        navigate(`/login?deleted=${encodeURIComponent(date)}`, {replace: true});
+    }
+
     return (
         <PageShell>
             <div className="acct-account">
@@ -157,6 +166,8 @@ export default function AccountPage() {
                         {signingOut ? "Signing out..." : "Sign out"}
                     </button>
                 </section>
+
+                <DeleteAccountCard onDeleted={onDeleted}/>
             </div>
         </PageShell>
     );
