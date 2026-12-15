@@ -47,6 +47,12 @@ pub struct Instance {
     /// `None` until the first commit.
     pub latest_version: Option<VersionSummary>,
     pub created_at: String,
+    /// True while the owner has no plan with storage or is deleting their account: no new versions or requests.
+    #[serde(default)]
+    pub frozen: bool,
+    /// When a frozen instance is deleted from the cloud, if nothing changes.
+    #[serde(default)]
+    pub deletes_at: Option<String>,
 }
 
 /// One version of an instance, without its files.

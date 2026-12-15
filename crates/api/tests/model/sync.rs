@@ -45,6 +45,16 @@ fn an_instance_reads_its_role_owner_and_latest_version() {
     .unwrap();
     assert_eq!(fresh.role, Role::Unknown);
     assert_eq!(fresh.latest_version, None);
+    assert!(!fresh.frozen);
+    assert_eq!(fresh.deletes_at, None);
+
+    let frozen: Instance = serde_json::from_str(
+        r#"{"id": 6, "name": "Old", "role": "owner", "owner": {"username": "Sam"}, "latest_version": null,
+            "created_at": "x", "frozen": true, "deletes_at": "2027-03-01T00:00:00+00:00"}"#,
+    )
+    .unwrap();
+    assert!(frozen.frozen);
+    assert_eq!(frozen.deletes_at.as_deref(), Some("2027-03-01T00:00:00+00:00"));
 }
 
 #[test]

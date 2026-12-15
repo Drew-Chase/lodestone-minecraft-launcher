@@ -117,15 +117,19 @@ impl State {
             None => lang::t("cloud.never_synced").to_owned(),
         };
 
+        let frozen = match &self.remote {
+            Load::Ready(remote) if remote.frozen => Some(remote.deletes_at.as_deref()),
+            _ => None,
+        };
         let idle = !self.busy();
         let mut actions = row![].spacing(10);
-        if link.role.pushes() {
+        if link.role.pushes() && frozen.is_none() {
             actions = actions.push(TextButton::primary(lang::t("cloud.push")).on_press_maybe(idle.then_some(Message::Push)));
         }
         if latest.is_some() {
             actions = actions.push(TextButton::ghost(lang::t("cloud.pull")).on_press_maybe(idle.then_some(Message::Pull)));
         }
-        if link.role.proposes() {
+        if link.role.proposes() && frozen.is_none() {
             let open = idle && self.proposal.is_none();
             actions = actions.push(TextButton::ghost(lang::t("cloud.propose_changes")).on_press_maybe(open.then_some(Message::Propose(None))));
         }
@@ -145,6 +149,9 @@ impl State {
             actions,
         ]
         .spacing(10);
+        if let Some(deletes_at) = frozen {
+            body = body.push(muted(frozen_line(deletes_at)));
+        }
         if let Some(job) = &self.job {
             body = body.push(
                 row![
@@ -254,4 +261,15 @@ pub(super) fn retry<'a>(error: &str) -> Element<'a, Message> {
 /// A fixed-width cell, for the request table's columns.
 pub(super) fn cell<'a>(content: impl Into<Element<'a, Message>>, width: f32) -> Element<'a, Message> {
     container(content).width(Length::Fixed(width)).into()
+}
+
+/// The note on a frozen cloud copy, with the day it is deleted when the server named one.
+fn frozen_line(deletes_at: Option<&str>) -> String {
+    match deletes_at.and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok()) {
+        Some(at) => lang::t_with(
+            "cloud.frozen_until",
+            &[("date", at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string().as_str())],
+        ),
+        None => lang::t("cloud.frozen").to_owned(),
+    }
 }

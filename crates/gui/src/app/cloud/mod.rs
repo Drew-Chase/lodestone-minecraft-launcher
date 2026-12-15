@@ -126,6 +126,7 @@ impl Failure {
 pub fn api_text(code: &ErrorCode) -> String {
     let key = match code {
         ErrorCode::PlanRequired => "cloud.error.plan_required",
+        ErrorCode::InstanceFrozen => "cloud.error.instance_frozen",
         ErrorCode::EmailNotVerified => "cloud.error.email_not_verified",
         ErrorCode::QuotaExceeded => "cloud.error.quota_exceeded",
         ErrorCode::VersionConflict => "cloud.error.version_conflict",
