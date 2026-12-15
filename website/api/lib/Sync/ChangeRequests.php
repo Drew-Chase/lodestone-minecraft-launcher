@@ -23,9 +23,14 @@ final class ChangeRequests
     public const DESCRIPTION_MAX_CHARACTERS = 10000;
     public const LIST_LIMIT = 100;
 
-    private const SELECT = 'SELECT r.*, u.username AS author_username
+    // The review counts take only current reviews: a new proposal marks the earlier ones stale.
+    private const SELECT = "SELECT r.*, u.username AS author_username,
+            (SELECT COUNT(*) FROM change_request_reviews v
+             WHERE v.request_id = r.id AND v.stale = 0 AND v.state = 'approved') AS approvals,
+            (SELECT COUNT(*) FROM change_request_reviews v
+             WHERE v.request_id = r.id AND v.stale = 0 AND v.state = 'changes_requested') AS changes_requested
         FROM change_requests r
-        JOIN users u ON u.id = r.author_id';
+        JOIN users u ON u.id = r.author_id";
 
     private function __construct()
     {
@@ -184,6 +189,7 @@ final class ChangeRequests
 
         $pdo->prepare('DELETE FROM change_request_files WHERE request_id = ?')->execute([$requestId]);
         Manifest::insertFiles($pdo, 'change_request_files', 'request_id', $requestId, $files);
+        RequestReviews::markStale($pdo, $requestId);
 
         return $requestId;
     }
@@ -286,6 +292,10 @@ final class ChangeRequests
             'file_count' => (int) $row['file_count'],
             'total_bytes' => (int) $row['total_bytes'],
             'merged_version_id' => $id($row['merged_version_id']),
+            'reviews' => [
+                'approved' => (int) ($row['approvals'] ?? 0),
+                'changes_requested' => (int) ($row['changes_requested'] ?? 0),
+            ],
             'created_at' => Times::iso((string) $row['created_at']),
             'updated_at' => Times::iso((string) $row['updated_at']),
             'closed_at' => $time($row['closed_at']),

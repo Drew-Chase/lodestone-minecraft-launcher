@@ -64,6 +64,7 @@ final class RequestDetail
                 'head' => $stale ? self::diff($headId === null ? [] : self::versionFiles($headId), $files) : null,
             ],
             'comments' => self::comments($requestId),
+            'reviews' => RequestReviews::list($requestId),
         ];
     }
 

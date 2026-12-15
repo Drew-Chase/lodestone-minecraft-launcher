@@ -14,6 +14,7 @@ use app\Sync\ChangeRequests;
 use app\Sync\Manifest;
 use app\Sync\RequestDetail;
 use app\Sync\RequestMerge;
+use app\Sync\RequestReviews;
 use app\Sync\ThreeWay;
 use app\Sync\Uploads;
 use Psr\Http\Message\ResponseInterface;
@@ -40,6 +41,8 @@ final class ChangeRequestRoute
         $app->post("$base/{requestId}/comments", [self::class, 'comment'])->add(new BearerAuth());
         $app->patch("$base/{requestId}/comments/{commentId}", [self::class, 'editComment'])->add(new BearerAuth());
         $app->delete("$base/{requestId}/comments/{commentId}", [self::class, 'deleteComment'])->add(new BearerAuth());
+        $app->post("$base/{requestId}/reviews", [self::class, 'review'])->add(new BearerAuth());
+        $app->delete("$base/{requestId}/reviews", [self::class, 'withdrawReview'])->add(new BearerAuth());
         $app->post("$base/{requestId}/close", [self::class, 'close'])->add(new BearerAuth());
         $app->post("$base/{requestId}/reopen", [self::class, 'reopen'])->add(new BearerAuth());
         $app->post("$base/{requestId}/merge", [self::class, 'merge'])->add(new BearerAuth());
@@ -159,6 +162,33 @@ final class ChangeRequestRoute
         $commentId = SyncGuard::id($args, 'commentId');
 
         RequestDetail::deleteComment($instanceId, $requestId, $commentId, $userId, $role === Access::OWNER);
+
+        return $response->withStatus(204);
+    }
+
+    /** POST /api/instances/{id}/change-requests/{requestId}/reviews: approves or asks for changes, as an owner or editor. */
+    public static function review(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request, verified: true);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::writer($userId, $instanceId);
+        $requestId = SyncGuard::id($args, 'requestId');
+
+        $body = Body::parse($request, optional: true);
+        $review = RequestReviews::review($instanceId, $requestId, $userId, $body['state'] ?? null, $body['body'] ?? null);
+
+        return Json::respond($response, ['review' => $review]);
+    }
+
+    /** DELETE /api/instances/{id}/change-requests/{requestId}/reviews: withdraws the caller's review. */
+    public static function withdrawReview(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $userId = SyncGuard::account($request);
+        $instanceId = SyncGuard::id($args);
+        SyncGuard::role($userId, $instanceId);
+        $requestId = SyncGuard::id($args, 'requestId');
+
+        RequestReviews::withdraw($instanceId, $requestId, $userId);
 
         return $response->withStatus(204);
     }
