@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use lodestone_api::model::{BeginUpload, BlobUpload, UploadSession, UploadUrls, VersionSummary};
+use lodestone_api::model::{BeginRequest, BeginUpload, BlobUpload, Committed, UploadSession, UploadUrls};
 use lodestone_api::{Client, Error};
 
 use crate::app::lodestone_account::tokens::BoxFuture;
@@ -19,11 +19,19 @@ pub enum PutFailure {
     Failed(String),
 }
 
+/// The upload a push begins: a version of the main line, a new request, or a new proposal for the open request it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Begin {
+    Version(BeginUpload),
+    Request(BeginRequest),
+    Update(u64, BeginRequest),
+}
+
 /// The calls a push makes.
 pub trait SyncApi: Send + Sync + 'static {
-    fn begin(&self, token: String, cloud_id: u64, body: BeginUpload) -> BoxFuture<Result<UploadSession, Error>>;
+    fn begin(&self, token: String, cloud_id: u64, body: Begin) -> BoxFuture<Result<UploadSession, Error>>;
     fn fresh_urls(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<UploadUrls, Error>>;
-    fn commit(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<VersionSummary, Error>>;
+    fn commit(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<Committed, Error>>;
     /// PUTs `file` to `upload`'s address, adding the bytes sent to `sent` as they go.
     fn put(&self, upload: BlobUpload, file: PathBuf, sent: Arc<AtomicU64>) -> BoxFuture<Result<(), PutFailure>>;
 }
@@ -50,9 +58,15 @@ impl Default for Live {
 }
 
 impl SyncApi for Live {
-    fn begin(&self, token: String, cloud_id: u64, body: BeginUpload) -> BoxFuture<Result<UploadSession, Error>> {
+    fn begin(&self, token: String, cloud_id: u64, body: Begin) -> BoxFuture<Result<UploadSession, Error>> {
         let client = self.client.clone();
-        Box::pin(async move { client.begin_upload(&token, cloud_id, &body).await })
+        Box::pin(async move {
+            match body {
+                Begin::Version(body) => client.begin_upload(&token, cloud_id, &body).await,
+                Begin::Request(body) => client.begin_change_request(&token, cloud_id, &body).await,
+                Begin::Update(request_id, body) => client.begin_request_update(&token, cloud_id, request_id, &body).await,
+            }
+        })
     }
 
     fn fresh_urls(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<UploadUrls, Error>> {
@@ -60,9 +74,9 @@ impl SyncApi for Live {
         Box::pin(async move { client.refresh_upload_urls(&token, cloud_id, &upload_id).await })
     }
 
-    fn commit(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<VersionSummary, Error>> {
+    fn commit(&self, token: String, cloud_id: u64, upload_id: String) -> BoxFuture<Result<Committed, Error>> {
         let client = self.client.clone();
-        Box::pin(async move { client.commit_upload(&token, cloud_id, &upload_id).await })
+        Box::pin(async move { client.commit(&token, cloud_id, &upload_id).await })
     }
 
     fn put(&self, upload: BlobUpload, file: PathBuf, sent: Arc<AtomicU64>) -> BoxFuture<Result<(), PutFailure>> {

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use lodestone_api::Error;
-use lodestone_api::model::{Session, UploadSession, UploadUrls, User};
+use lodestone_api::model::{Session, UploadSession, UploadUrls, User, VersionSummary};
 
 use super::*;
 use crate::app::lodestone_account::KeyringError;
@@ -75,6 +75,8 @@ struct Fake {
     commit_fails_once: Mutex<Option<&'static str>>,
     /// Begin answers this code.
     begin_fails: Mutex<Option<&'static str>>,
+    /// Every begin body, in order.
+    begun: Mutex<Vec<Begin>>,
 }
 
 impl Fake {
@@ -110,12 +112,17 @@ fn version(id: u64) -> VersionSummary {
 }
 
 impl SyncApi for Fake {
-    fn begin(&self, _: String, _: u64, body: BeginUpload) -> BoxFuture<Result<UploadSession, Error>> {
+    fn begin(&self, _: String, _: u64, body: Begin) -> BoxFuture<Result<UploadSession, Error>> {
         let number = self.begins.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(code) = *self.begin_fails.lock().unwrap() {
             return Box::pin(async move { Err(api_error(code, Vec::new())) });
         }
-        *self.sizes.lock().unwrap() = body.files.iter().map(|file| (file.sha256.clone(), file.size)).collect();
+        self.begun.lock().unwrap().push(body.clone());
+        let files = match &body {
+            Begin::Version(body) => &body.files,
+            Begin::Request(body) | Begin::Update(_, body) => &body.files,
+        };
+        *self.sizes.lock().unwrap() = files.iter().map(|file| (file.sha256.clone(), file.size)).collect();
         self.stored.lock().unwrap().clear();
         let uploads = self.remaining();
         Box::pin(async move {
@@ -139,7 +146,7 @@ impl SyncApi for Fake {
         })
     }
 
-    fn commit(&self, _: String, _: u64, _: String) -> BoxFuture<Result<VersionSummary, Error>> {
+    fn commit(&self, _: String, _: u64, _: String) -> BoxFuture<Result<Committed, Error>> {
         let number = self.commits.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(code) = self.commit_fails_once.lock().unwrap().take() {
             return Box::pin(async move { Err(api_error(code, Vec::new())) });
@@ -150,7 +157,7 @@ impl SyncApi for Fake {
         let missing: Vec<String> = self.remaining().into_iter().map(|blob| blob.sha256).collect();
         Box::pin(async move {
             if missing.is_empty() {
-                Ok(version(number))
+                Ok(Committed::Version { version: version(number) })
             } else {
                 Err(api_error("upload_incomplete", missing))
             }
@@ -192,11 +199,12 @@ fn request(dir: &Path) -> PushRequest {
             loader: Loader::Fabric,
             loader_version: Some("0.16.9".into()),
             message: Some("Add Sodium".into()),
+            kind: Kind::Version,
         },
     }
 }
 
-async fn run(fake: &Arc<Fake>, dir: &Path) -> Result<VersionSummary, PushError> {
+async fn run(fake: &Arc<Fake>, dir: &Path) -> Result<Committed, PushError> {
     push_with(fake.clone(), request(dir), tokens().await, Arc::new(AtomicBool::new(false))).await
 }
 
@@ -204,7 +212,9 @@ async fn run(fake: &Arc<Fake>, dir: &Path) -> Result<VersionSummary, PushError> 
 async fn a_push_sends_each_synced_blob_and_commits() {
     let dir = instance("happy");
     let fake = Arc::new(Fake::default());
-    let version = run(&fake, &dir).await.unwrap();
+    let Committed::Version { version } = run(&fake, &dir).await.unwrap() else {
+        panic!("a push of the main line writes a version")
+    };
     assert_eq!(version.id, 1);
     assert_eq!(fake.begins.load(Ordering::SeqCst), 1);
     // The two synced files; the save is not synced.
@@ -308,4 +318,39 @@ fn lodestone_sync_sha(bytes: &str) -> String {
     std::fs::write(dir.join("mods/x"), bytes).unwrap();
     let built = lodestone_sync::build(&dir, &mut HashCache::new(), &AtomicBool::new(false), |_| {}).unwrap();
     built.files[0].sha256.clone()
+}
+
+#[tokio::test]
+async fn a_proposal_begins_through_the_request_route_with_its_title() {
+    let dir = instance("proposal");
+    let fake = Arc::new(Fake::default());
+    let mut proposal = request(&dir);
+    proposal.target.kind = Kind::Request {
+        title: "Add Sodium".into(),
+        description: Some("Faster".into()),
+    };
+    push_with(fake.clone(), proposal, tokens().await, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    let begun = fake.begun.lock().unwrap();
+    let Begin::Request(body) = &begun[0] else {
+        panic!("a proposal opens a request, not a version")
+    };
+    assert_eq!(body.title.as_deref(), Some("Add Sodium"));
+    assert_eq!(body.base_version_id, Some(3));
+    assert_eq!(body.files.len(), 2);
+}
+
+#[test]
+fn an_update_keeps_the_title_it_leaves_out() {
+    let mut target = request(Path::new(".")).target;
+    target.kind = Kind::Update {
+        request_id: 9,
+        title: None,
+        description: None,
+    };
+    match begin_body(&target, Vec::new()) {
+        Begin::Update(9, body) => assert!(body.title.is_none()),
+        other => panic!("an update begins on its request: {other:?}"),
+    }
 }

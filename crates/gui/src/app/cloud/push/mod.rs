@@ -25,14 +25,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lodestone_api::ErrorCode;
-use lodestone_api::model::{BeginUpload, BlobUpload, Loader, ManifestFile, VersionSummary};
+use lodestone_api::model::{BeginRequest, BeginUpload, BlobUpload, Committed, Loader, ManifestFile};
 use lodestone_sync::{FileEntry, HashCache};
 use serde::{Deserialize, Serialize};
 use sipper::{Sender as ProgressSender, Sipper, sipper};
 use tokio::task::JoinSet;
 use tracing::{info, warn};
 
-pub use self::api::{PutFailure, SyncApi};
+pub use self::api::{Begin, PutFailure, SyncApi};
 use self::journal::Journal;
 pub use self::plan::PushError;
 use self::plan::{AfterCommit, api_failure};
@@ -57,7 +57,27 @@ pub struct Target {
     pub minecraft_version: String,
     pub loader: Loader,
     pub loader_version: Option<String>,
+    /// The version's message. A request carries its title instead.
     pub message: Option<String>,
+    /// What the commit writes. A journal from before requests existed reads as a version.
+    #[serde(default)]
+    pub kind: Kind,
+}
+
+/// What a push writes: a version of the main line (the owner's), or a change request (an editor's proposal).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Version,
+    /// Opens a request.
+    Request { title: String, description: Option<String> },
+    /// Sends the open request `request_id` a new proposal. A title or description left `None` keeps the old one.
+    Update {
+        request_id: u64,
+        title: Option<String>,
+        description: Option<String>,
+    },
 }
 
 /// A push of the instance in `instance_dir`.
@@ -92,7 +112,7 @@ pub fn interrupted(instance_dir: &Path) -> Option<Target> {
 
 /// Pushes `request` through the Lodestone API, as the account `tokens` holds. Setting `cancel` stops it; the journal is
 /// kept, so running the same push again carries on.
-pub fn push(request: PushRequest, tokens: TokenSource, cancel: Arc<AtomicBool>) -> impl Sipper<Result<VersionSummary, PushError>, PushProgress> {
+pub fn push(request: PushRequest, tokens: TokenSource, cancel: Arc<AtomicBool>) -> impl Sipper<Result<Committed, PushError>, PushProgress> {
     push_with(Arc::new(api::Live::new()), request, tokens, cancel)
 }
 
@@ -102,7 +122,7 @@ pub fn push_with(
     request: PushRequest,
     tokens: TokenSource,
     cancel: Arc<AtomicBool>,
-) -> impl Sipper<Result<VersionSummary, PushError>, PushProgress> {
+) -> impl Sipper<Result<Committed, PushError>, PushProgress> {
     sipper(move |mut progress: ProgressSender<PushProgress>| async move {
         let engine = Engine {
             api,
@@ -112,7 +132,13 @@ pub fn push_with(
         };
         let result = engine.run(&mut progress).await;
         match &result {
-            Ok(version) => info!("Pushed version {} of cloud instance {}", version.id, engine.request.target.cloud_id),
+            Ok(Committed::Version { version }) => info!("Pushed version {} of cloud instance {}", version.id, engine.request.target.cloud_id),
+            Ok(Committed::Request { change_request }) => {
+                info!(
+                    "Sent change request {} of cloud instance {}",
+                    change_request.id, engine.request.target.cloud_id
+                )
+            }
             Err(error) => warn!("The push to cloud instance {} ended: {error:?}", engine.request.target.cloud_id),
         }
         let finished = match &result {
@@ -143,7 +169,7 @@ struct Engine {
 }
 
 impl Engine {
-    async fn run(&self, progress: &mut ProgressSender<PushProgress>) -> Result<VersionSummary, PushError> {
+    async fn run(&self, progress: &mut ProgressSender<PushProgress>) -> Result<Committed, PushError> {
         let files = self.manifest(progress).await?;
         let digest = plan::digest(&files);
         let sources = sources(&self.request.instance_dir, &files);
@@ -177,7 +203,7 @@ impl Engine {
                 .await;
             let token = self.tokens.access_token().await?;
             let error = match self.api.commit(token, self.request.target.cloud_id, upload.id.clone()).await {
-                Ok(version) => return Ok(version),
+                Ok(committed) => return Ok(committed),
                 Err(error) => error,
             };
             match plan::after_commit(&error, round, begun_again) {
@@ -252,15 +278,7 @@ impl Engine {
     async fn begin(&self, files: &[FileEntry], digest: &str) -> Result<Upload, PushError> {
         self.check()?;
         let target = &self.request.target;
-        let body = BeginUpload {
-            files: files.iter().map(manifest_file).collect(),
-            base_version_id: target.base_version_id,
-            device_id: target.device_id,
-            minecraft_version: target.minecraft_version.clone(),
-            loader: target.loader,
-            loader_version: target.loader_version.clone(),
-            message: target.message.clone(),
-        };
+        let body = begin_body(target, files.iter().map(manifest_file).collect());
         let token = self.tokens.access_token().await?;
         let session = self.api.begin(token, target.cloud_id, body).await.map_err(|error| api_failure(&error))?;
         info!(
@@ -401,6 +419,37 @@ fn sources(instance_dir: &Path, files: &[FileEntry]) -> HashMap<String, PathBuf>
         sources.entry(file.sha256.clone()).or_insert_with(|| instance_dir.join(&file.path));
     }
     sources
+}
+
+/// The body that begins `target`'s upload of `files`.
+pub fn begin_body(target: &Target, files: Vec<ManifestFile>) -> Begin {
+    let request = |title: Option<String>, description: Option<String>, files: Vec<ManifestFile>| BeginRequest {
+        title,
+        description,
+        base_version_id: target.base_version_id,
+        files,
+        minecraft_version: target.minecraft_version.clone(),
+        loader: target.loader,
+        loader_version: target.loader_version.clone(),
+        device_id: target.device_id,
+    };
+    match &target.kind {
+        Kind::Version => Begin::Version(BeginUpload {
+            files,
+            base_version_id: target.base_version_id,
+            device_id: target.device_id,
+            minecraft_version: target.minecraft_version.clone(),
+            loader: target.loader,
+            loader_version: target.loader_version.clone(),
+            message: target.message.clone(),
+        }),
+        Kind::Request { title, description } => Begin::Request(request(Some(title.clone()), description.clone(), files)),
+        Kind::Update {
+            request_id,
+            title,
+            description,
+        } => Begin::Update(*request_id, request(title.clone(), description.clone(), files)),
+    }
 }
 
 /// A manifest entry in the API's form.

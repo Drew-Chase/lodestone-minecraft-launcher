@@ -1,3 +1,4 @@
+use crate::app::cloud::push::Kind;
 use lodestone_api::model::Loader;
 
 use super::*;
@@ -22,6 +23,7 @@ fn target() -> Target {
         loader: Loader::Fabric,
         loader_version: Some("0.16.9".into()),
         message: Some("Add Sodium".into()),
+        kind: Kind::Version,
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::app::cloud::push::Kind;
 use lodestone_api::model::Loader;
 
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ fn target() -> Target {
         loader: Loader::Vanilla,
         loader_version: None,
         message: None,
+        kind: Kind::Version,
     }
 }
 
