@@ -9,6 +9,7 @@ pub mod catalog;
 pub(crate) mod copy;
 pub(crate) mod download;
 pub(crate) mod ensure;
+pub mod game;
 pub(crate) mod java;
 pub(crate) mod loader;
 pub mod modpack;

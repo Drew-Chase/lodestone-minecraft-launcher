@@ -25,7 +25,8 @@ use self::apply::{Planned, apply, plan_release};
 use self::journal::{Workspace, settle};
 use self::plan::{Change, Decision, Kind, is_mod};
 use super::download::{self, Part, PartReport};
-use super::{InstallProgress, Stage, Totals, download_stage, drive, ensure, fraction, loader_stage, modpack, new_id, report};
+use super::game::{Game, prepare_game};
+use super::{InstallProgress, Stage, Totals, drive, fraction, modpack, new_id, report};
 use crate::app::database::Database;
 use crate::app::install::modpack::Payload;
 use crate::app::install::pack::Release;
@@ -267,37 +268,15 @@ async fn run(request: &UpdateRequest, db: &Database, ws: &Workspace, progress: &
 
 /// Makes the release's game files ready, the way an install does: the Minecraft version, its Java runtime, and the loader.
 async fn launch_game(request: &UpdateRequest, progress: &mut ProgressSender<InstallProgress>, client: &reqwest::Client) -> Result<Launch, String> {
-    let paths = &request.paths;
-    let mc = request.mc_version.as_str();
-    report(progress, Stage::Resolve, None, format!("Minecraft {mc}")).await;
-    let vanilla = {
-        let _version = ensure::lock(format!("version:{mc}")).await;
-        ensure::vanilla(paths, client, mc).await?
+    let game = Game {
+        minecraft_version: request.mc_version.clone(),
+        loader: request.loader,
+        loader_version: request.loader_version.clone(),
     };
-    let component = vanilla
-        .java_version
-        .as_ref()
-        .map_or_else(|| "jre-legacy".to_string(), |java| java.component.clone());
-    let downloaded = download_stage(progress, paths, client, &vanilla, &component).await?;
-    let (java_binary, java_name) = downloaded.java;
-    let version_id = match request.loader {
-        Loader::Vanilla => mc.to_string(),
-        loader => {
-            loader_stage(
-                progress,
-                paths,
-                mc,
-                loader,
-                request.loader_version.as_deref(),
-                &java_binary,
-                vanilla.java_major(),
-            )
-            .await?
-        }
-    };
+    let prepared = prepare_game(&request.paths, client, &game, progress).await?;
     Ok(Launch {
-        version_id,
-        java_name: java_name.to_string(),
+        version_id: prepared.version_id,
+        java_name: prepared.java_name,
     })
 }
 

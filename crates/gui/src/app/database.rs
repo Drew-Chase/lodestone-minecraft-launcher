@@ -172,6 +172,22 @@ impl Database {
     }
 
     /// Writes a new instance row and the mods it was installed with, in one transaction. The caller has already
+    /// Saves the game an instance runs: its Minecraft version, loader, launch version and Java runtime. A cloud pull moves an
+    /// instance onto the game of the version it lays down.
+    pub async fn set_game(&self, instance: &Instance) -> Result<(), String> {
+        sqlx::query("UPDATE instances SET mc_version = ?, loader = ?, loader_version = ?, version_id = ?, java_component = ? WHERE id = ?")
+            .bind(&instance.mc_version)
+            .bind(instance.loader.to_db())
+            .bind(&instance.loader_version)
+            .bind(&instance.version_id)
+            .bind(&instance.java_component)
+            .bind(&instance.id)
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
     /// created the folder and written its files.
     pub async fn insert_instance(&self, instance: &Instance, sources: &[ModSource]) -> Result<(), String> {
         self.insert_instance_with_files(instance, sources, &[]).await
