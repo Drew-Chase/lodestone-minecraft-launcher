@@ -51,6 +51,7 @@ fn modpack() -> Modpack {
         loader_version: Some("0.16.7".to_string()),
         files: Vec::new(),
         overrides: None,
+        client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
     }
@@ -228,4 +229,14 @@ fn a_launcher_folder_is_copied_into_the_instance_without_the_names_it_skips() {
     assert!(!game.join("logs").exists(), "logs are never copied");
     assert!(!game.join("minecraftinstance.json").exists(), "the launcher's own file is left out");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_client_overrides_lay_over_the_shared_ones() {
+    let mut pack = modpack();
+    pack.overrides = Some("overrides".to_string());
+    pack.client_overrides = Some("client-overrides".to_string());
+    let payload = Payload::from_modpack(&pack, Some(PathBuf::from("pack.zip")));
+    let folders: Vec<&str> = payload.unpacks.iter().map(|unpack| unpack.folder.as_str()).collect();
+    assert_eq!(folders, ["overrides", "client-overrides"]);
 }

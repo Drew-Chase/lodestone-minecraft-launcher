@@ -459,6 +459,8 @@ pub struct Modpack {
     pub files: Vec<ModpackFile>,
     /// The archive directory holding config overrides, when present. An empty name means the archive root.
     pub overrides: Option<String>,
+    /// The archive directory laid over the instance after `overrides`, with files only a client gets, when the format has one.
+    pub client_overrides: Option<String>,
     /// Archive entries the overrides leave out, as paths inside the archive.
     pub overrides_skip: Vec<String>,
     /// Archives the pack downloads and unpacks on top of its files.

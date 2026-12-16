@@ -88,13 +88,18 @@ impl Payload {
                 skip: Vec::new(),
             })
             .collect();
-        if let (Some(folder), Some(path)) = (&modpack.overrides, pack_file) {
-            unpacks.push(Unpack {
-                origin: Origin::Local(path),
-                folder: folder.clone(),
-                target: String::new(),
-                skip: modpack.overrides_skip.clone(),
-            });
+        if let Some(path) = pack_file {
+            unpacks.extend(
+                [&modpack.overrides, &modpack.client_overrides]
+                    .into_iter()
+                    .flatten()
+                    .map(|folder| Unpack {
+                        origin: Origin::Local(path.clone()),
+                        folder: folder.clone(),
+                        target: String::new(),
+                        skip: modpack.overrides_skip.clone(),
+                    }),
+            );
         }
         Payload {
             files: modpack.files.clone(),

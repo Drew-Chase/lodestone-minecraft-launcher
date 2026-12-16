@@ -125,3 +125,16 @@ async fn only_small_text_outside_the_mods_and_the_user_files_gets_a_copy() {
     assert!(!base.join("saves/World/level.dat").exists(), "a user file keeps no copy");
     assert!(!base.join("config/big.txt").exists(), "a file over the limit keeps no copy");
 }
+
+#[tokio::test]
+async fn an_archives_file_over_one_the_pack_lists_is_hashed_from_disk() {
+    let dir = scratch("archive-over-file");
+    put(&dir, "config/a.txt", b"from the archive");
+    let payload = payload(vec![shipped_file("config/a.txt", Some("0000000000000000000000000000000000000000"))]);
+    let files = record(&dir, "one", Some(&payload), vec!["config/a.txt".to_string()])
+        .await
+        .expect("records");
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].sha1, sha1_of_file(&dir.join("config/a.txt")).ok());
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -10,6 +10,11 @@ use crate::error::PlatformError;
 use crate::meta::{Modpack, ModpackFile};
 use crate::paths::is_contained;
 
+/// The folder of the archive a pack's own files are in. The format fixes its name, so packs do not write it in their index.
+const OVERRIDES: &str = "overrides";
+/// The folder whose files go over the ones in [`OVERRIDES`], on a client only.
+const CLIENT_OVERRIDES: &str = "client-overrides";
+
 /// Whether `url` is an HTTPS address.
 fn is_https(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|url| url.scheme() == "https" && url.host().is_some())
@@ -74,8 +79,18 @@ struct MrpackFile {
     hash: Option<MrpackHashes>,
     /// Mirrored download urls; the first is used.
     downloads: Vec<String>,
+    /// Where the file is wanted. A file with no environment is wanted everywhere.
+    #[serde(default)]
+    env: Option<MrpackEnv>,
     #[serde(rename = "fileSize", default)]
     file_size: Option<u64>,
+}
+
+/// The sides a file is for, each `required`, `optional` or `unsupported`.
+#[derive(Debug, Deserialize)]
+struct MrpackEnv {
+    #[serde(default)]
+    client: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +111,10 @@ pub(super) fn parse(raw: &str, archive: &Path) -> Result<Modpack, PlatformError>
         // The index is written by whoever made the pack, so a path that leaves the instance fails the whole pack.
         if !is_contained(&file.path) {
             return Err(PlatformError::UnsafePath { path: file.path });
+        }
+        // A file the pack marks as unsupported on the client is for its server, and can stop the game from starting.
+        if file.env.as_ref().and_then(|env| env.client.as_deref()) == Some("unsupported") {
+            continue;
         }
         // Mirrors are optional; a file without any url cannot be installed. Only HTTPS mirrors are used, as the format asks.
         let Some(first) = file.downloads.first().cloned() else {
@@ -121,7 +140,8 @@ pub(super) fn parse(raw: &str, archive: &Path) -> Result<Modpack, PlatformError>
         loader,
         loader_version,
         files,
-        overrides: index.overrides,
+        overrides: Some(index.overrides.unwrap_or_else(|| OVERRIDES.to_string())),
+        client_overrides: Some(CLIENT_OVERRIDES.to_string()),
         overrides_skip: Vec::new(),
         archives: Vec::new(),
     })

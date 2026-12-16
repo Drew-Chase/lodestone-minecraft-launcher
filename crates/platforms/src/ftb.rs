@@ -373,6 +373,7 @@ pub(crate) async fn modpack(http: &reqwest::Client, version: &ContentVersion) ->
         loader_version,
         files,
         overrides: None,
+        client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
     })

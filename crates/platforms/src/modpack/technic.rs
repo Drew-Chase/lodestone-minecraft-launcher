@@ -65,6 +65,7 @@ fn read_pack<R: Read + Seek>(reader: R, archive: &Path) -> Result<Modpack, Platf
         loader_version: described.loader_version,
         files: Vec::new(),
         overrides: Some(String::new()),
+        client_overrides: None,
         overrides_skip: DESCRIPTORS.iter().map(|name| name.to_string()).collect(),
         archives: Vec::new(),
     })

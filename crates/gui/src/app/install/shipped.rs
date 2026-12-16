@@ -51,7 +51,8 @@ pub(crate) async fn record(game_dir: &Path, instance: &str, payload: Option<&Pay
             hashes.insert(path, sha1.map(|sha1| sha1.to_ascii_lowercase()));
         }
         for path in shipped {
-            hashes.entry(path).or_insert(None);
+            // The archives lay over the pack's files, so the hash the pack gives is no longer the one on disk.
+            hashes.insert(path, None);
         }
         hashes
             .into_iter()

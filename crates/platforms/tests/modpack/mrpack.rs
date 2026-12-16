@@ -97,3 +97,22 @@ fn only_https_mirrors_are_used() {
     let error = parse(&raw, Path::new("a.mrpack")).unwrap_err();
     assert!(matches!(error, PlatformError::InsecureUrl { .. }), "{error}");
 }
+
+#[test]
+fn a_pack_unpacks_the_folders_the_format_names() {
+    // Modrinth's own packs name no overrides folder in their index: the format fixes it.
+    let modpack = parse(r#"{ "name": "Pack", "files": [] }"#, Path::new("a.mrpack")).expect("parses");
+    assert_eq!(modpack.overrides.as_deref(), Some("overrides"));
+    assert_eq!(modpack.client_overrides.as_deref(), Some("client-overrides"));
+}
+
+#[test]
+fn a_file_only_the_server_wants_is_left_out() {
+    let raw = r#"{ "files": [
+        { "path": "mods/server.jar", "env": { "client": "unsupported", "server": "required" }, "downloads": ["https://cdn.modrinth.com/s.jar"] },
+        { "path": "mods/client.jar", "env": { "client": "optional", "server": "unsupported" }, "downloads": ["https://cdn.modrinth.com/c.jar"] }
+    ] }"#;
+    let modpack = parse(raw, Path::new("a.mrpack")).expect("parses");
+    let paths: Vec<&str> = modpack.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["mods/client.jar"]);
+}

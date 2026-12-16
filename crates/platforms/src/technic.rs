@@ -369,6 +369,7 @@ fn solder_modpack(
         minecraft,
         files,
         overrides: None,
+        client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
     })

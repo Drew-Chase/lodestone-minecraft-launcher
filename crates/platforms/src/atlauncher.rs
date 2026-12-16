@@ -330,6 +330,7 @@ fn modpack_from(name: String, safe_name: &str, version: &ContentVersion, configs
         loader_version,
         files,
         overrides: None,
+        client_overrides: None,
         overrides_skip: Vec::new(),
         archives,
     })

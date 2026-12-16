@@ -114,6 +114,7 @@ pub(super) fn parse(raw: &str, archive: &Path) -> Result<Modpack, PlatformError>
             })
             .collect(),
         overrides: manifest.overrides,
+        client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
     })
