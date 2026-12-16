@@ -1,5 +1,5 @@
-//! What a finished Forge install must leave behind, and the layout of its installer. The installer's own checks run first, so
-//! these are the facts the launcher relies on afterwards: the version JSON the install wrote, and the Forge libraries it names.
+//! What a finished install must leave behind, and the layout of its installer. The installer's own checks run first, so
+//! these are the facts the launcher relies on afterwards: the version JSON the install wrote, and the loader's libraries it names.
 
 use std::io::Read;
 use std::path::Path;
@@ -26,37 +26,40 @@ pub(crate) fn installed(game_dir: &Path, minecraft: &str, installed: &InstalledV
     if json.get("mainClass").and_then(Value::as_str).is_none_or(str::is_empty) {
         return Err(format!("{} names no mainClass", json_path.display()));
     }
-    let missing: Vec<String> = forge_libraries(&json)
+    let missing: Vec<String> = loader_libraries(&json)
         .into_iter()
         .filter(|path| !game_dir.join("libraries").join(path).is_file())
         .collect();
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(format!("Forge libraries the version names are missing: {}", missing.join(", ")))
+        Err(format!("loader libraries the version names are missing: {}", missing.join(", ")))
     }
 }
 
-/// The maven paths, under `libraries/`, of the Forge libraries a version JSON names. The installer places these itself. The
+/// The maven paths, under `libraries/`, of the loader's libraries a version JSON names. The installer places these itself. The
 /// other libraries are fetched when the game launches, so they are not checked here.
-fn forge_libraries(json: &Value) -> Vec<String> {
+fn loader_libraries(json: &Value) -> Vec<String> {
     json.get("libraries")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|library| library.get("name").and_then(Value::as_str))
-        .filter(|name| name.starts_with("net.minecraftforge:"))
+        .filter(|name| {
+            name.starts_with("net.minecraftforge:") || name.starts_with("net.neoforged:") || name.starts_with("net.neoforged.fancymodloader:")
+        })
         .filter_map(maven_path)
         .collect()
 }
 
-/// The path under `libraries/` of a maven coordinate `group:artifact:version[:classifier]`.
-fn maven_path(coordinate: &str) -> Option<String> {
+/// The path under `libraries/` of a maven coordinate `group:artifact:version[:classifier][@extension]`.
+pub(crate) fn maven_path(coordinate: &str) -> Option<String> {
+    let (coordinate, extension) = coordinate.split_once('@').unwrap_or((coordinate, "jar"));
     let mut parts = coordinate.split(':');
     let (group, artifact, version) = (parts.next()?, parts.next()?, parts.next()?);
     let file = match parts.next() {
-        Some(classifier) if !classifier.is_empty() => format!("{artifact}-{version}-{classifier}.jar"),
-        _ => format!("{artifact}-{version}.jar"),
+        Some(classifier) if !classifier.is_empty() => format!("{artifact}-{version}-{classifier}.{extension}"),
+        _ => format!("{artifact}-{version}.{extension}"),
     };
     Some(format!("{}/{artifact}/{version}/{file}", group.replace('.', "/")))
 }

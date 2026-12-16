@@ -1,4 +1,4 @@
-//! The matrix's table: one row per Minecraft version, written to a Markdown file and printed.
+//! The matrix's table: one row per install, written to a Markdown file and printed.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -22,7 +22,7 @@ impl Outcome {
         matches!(self, Outcome::Fail | Outcome::NowInstalls)
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Outcome::Pass => "PASS",
             Outcome::Fail => "FAIL",
@@ -35,8 +35,9 @@ impl Outcome {
 /// One version's row: what each step did, how long the install took, and how the version came out.
 #[derive(Debug, Clone)]
 pub(crate) struct Row {
+    pub(crate) loader: String,
     pub(crate) minecraft: String,
-    pub(crate) forge: String,
+    pub(crate) build: String,
     pub(crate) layout: String,
     pub(crate) java: String,
     pub(crate) vanilla: String,
@@ -51,10 +52,11 @@ pub(crate) struct Row {
 
 impl Row {
     /// A row with every step not yet run.
-    pub(crate) fn new(minecraft: &str, forge: &str) -> Self {
+    pub(crate) fn new(loader: &str, minecraft: &str, build: &str) -> Self {
         Self {
+            loader: loader.to_string(),
             minecraft: minecraft.to_string(),
-            forge: forge.to_string(),
+            build: build.to_string(),
             layout: "-".to_string(),
             java: "-".to_string(),
             vanilla: "-".to_string(),
@@ -72,22 +74,23 @@ impl Row {
 /// The table as Markdown, with a line of totals above it.
 pub(crate) fn render(rows: &[Row]) -> String {
     let count = |outcome: Outcome| rows.iter().filter(|row| row.outcome == outcome).count();
-    let mut out = String::from("# Forge install matrix\n\n");
+    let mut out = String::from("# Forge and NeoForge install matrix\n\n");
     writeln!(
         out,
-        "{} installed, {} known gaps, {} problems, across {} Minecraft versions.\n",
+        "{} installed, {} known gaps, {} problems, across {} installs.\n",
         count(Outcome::Pass),
         count(Outcome::KnownGap),
         rows.iter().filter(|row| row.outcome.is_problem()).count(),
         rows.len()
     )
     .expect("writing to a String does not fail");
-    out.push_str("| Minecraft | Forge build | Installer | Java | Vanilla | Download | Install | Verify | Reinstall | Seconds | Result | Note |\n");
-    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    out.push_str("| Loader | Minecraft | Build | Installer | Java | Vanilla | Download | Install | Verify | Reinstall | Seconds | Result | Note |\n");
+    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for row in rows {
         let cells = [
+            row.loader.as_str(),
             row.minecraft.as_str(),
-            row.forge.as_str(),
+            row.build.as_str(),
             row.layout.as_str(),
             row.java.as_str(),
             row.vanilla.as_str(),

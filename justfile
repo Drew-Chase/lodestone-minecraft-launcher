@@ -45,9 +45,9 @@ perf:
 profile:
     cargo run --profile profiling -p lodestone_launcher --features perf
 
-# Installs every Minecraft version's latest Forge build with real installers: about 63 installs, many gigabytes, an hour or
-# more. Narrow it with LODESTONE_FORGE_VERSIONS=1.20.1,26.3 and set LODESTONE_FORGE_JOBS (default 4). The table is written to
-# target/tmp/forge-install/report.md.
+# Installs the latest Forge and NeoForge build of every Minecraft version with real installers, many at once: about 90 installs.
+# Narrow it with LODESTONE_FORGE_VERSIONS=1.20.1,26.3 and LODESTONE_FORGE_LOADERS=neoforge, and set how many run at once with
+# LODESTONE_FORGE_JOBS (default: half the processor's threads). The table is written to target/tmp/forge-install/report.md.
 forge-matrix:
     cargo test -p lodestone_loaders --test forge_install -- --ignored --nocapture
 

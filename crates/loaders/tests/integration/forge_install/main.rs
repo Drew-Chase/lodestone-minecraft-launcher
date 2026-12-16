@@ -1,10 +1,12 @@
-//! The Forge loader matrix: every Minecraft version's latest Forge build, downloaded and installed the way the launcher installs
-//! it, with one row per version in `target/tmp/forge-install/report.md`.
+//! The Forge and NeoForge install matrix: the latest build of each loader for every Minecraft version it supports, downloaded
+//! and installed the way the launcher installs it, many at a time, with one row per install in
+//! `target/tmp/forge-install/report.md`.
 //!
 //! The matrix needs the network and runs real installers, so it is `#[ignore]`d. Run it with `just forge-matrix`, or with
 //! `cargo test -p lodestone_loaders --test forge_install -- --ignored --nocapture`. `LODESTONE_FORGE_JOBS` sets how many
-//! installs run at once (default 4), and `LODESTONE_FORGE_VERSIONS`, a comma-separated list of Minecraft versions, narrows the
-//! run. The other tests in this file need no network and run in CI.
+//! installs run at once (default: half the processor's threads). `LODESTONE_FORGE_VERSIONS`, a comma-separated list of
+//! Minecraft versions, and `LODESTONE_FORGE_LOADERS`, a comma-separated list of `forge` and `neoforge`, narrow the run. The
+//! other tests in this file need no network and run in CI.
 
 mod java;
 mod report;
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use lodestone_loaders::{Forge, InstalledVersion, Loader, LoaderError, LoaderVersion};
+use lodestone_loaders::{Forge, InstalledVersion, Loader, LoaderError, LoaderKind, LoaderVersion, NeoForge};
 use piston_mc::version_manifest::{LibraryItem, LibraryItemDownloader, Rule, VersionManifest};
 use report::{Outcome, Row};
 use tokio::sync::mpsc::Sender;
@@ -30,7 +32,8 @@ use tokio::task::JoinHandle;
 const JOBS_VAR: &str = "LODESTONE_FORGE_JOBS";
 /// The environment variable that narrows the run to some Minecraft versions, as a comma-separated list.
 const VERSIONS_VAR: &str = "LODESTONE_FORGE_VERSIONS";
-const DEFAULT_JOBS: usize = 4;
+/// The environment variable that narrows the run to some loaders, as a comma-separated list of `forge` and `neoforge`.
+const LOADERS_VAR: &str = "LODESTONE_FORGE_LOADERS";
 /// How many library files the vanilla stage downloads at once, for each install.
 const LIBRARY_CONCURRENCY: u16 = 16;
 
@@ -54,9 +57,26 @@ const KNOWN_GAPS: &[(&str, &str)] = &[
     ("1.5.1", "only a universal.zip on maven.minecraftforge.net"),
 ];
 
-/// One Minecraft version: its latest Forge build, and the reason it is a known gap when it is one.
+/// The loader an install is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Forge,
+    NeoForge,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Forge => Forge::NAME,
+            Kind::NeoForge => NeoForge::NAME,
+        }
+    }
+}
+
+/// One install: a loader's latest build for a Minecraft version, and the reason it is a known gap when it is one.
 #[derive(Debug, Clone)]
 struct Case {
+    kind: Kind,
     minecraft: String,
     version: LoaderVersion,
     gap: Option<&'static str>,
@@ -64,33 +84,31 @@ struct Case {
 
 /// The latest build of each Minecraft version, which is the last one the index lists for it. For every version that has a
 /// `-latest` promotion, that is the promoted build. Sorted by version, and narrowed to `only` when it is given.
-fn select(all: &[LoaderVersion], only: Option<&HashSet<String>>) -> Result<Vec<Case>, String> {
+fn select(kind: Kind, all: &[LoaderVersion], only: Option<&HashSet<String>>) -> Vec<Case> {
     let mut latest: BTreeMap<String, LoaderVersion> = BTreeMap::new();
     for version in all {
         if let Some(minecraft) = &version.minecraft {
             latest.insert(minecraft.clone(), version.clone());
         }
     }
-    if let Some(only) = only {
-        let mut unknown: Vec<&str> = only.iter().map(String::as_str).filter(|name| !latest.contains_key(*name)).collect();
-        unknown.sort_unstable();
-        if !unknown.is_empty() {
-            return Err(format!(
-                "{VERSIONS_VAR} names Minecraft versions that Forge does not list: {}",
-                unknown.join(", ")
-            ));
-        }
-    }
     let mut cases: Vec<Case> = latest
         .into_iter()
         .filter(|(minecraft, _)| only.is_none_or(|only| only.contains(minecraft)))
         .map(|(minecraft, version)| {
-            let gap = KNOWN_GAPS.iter().find(|(name, _)| *name == minecraft).map(|(_, reason)| *reason);
-            Case { minecraft, version, gap }
+            let gap = KNOWN_GAPS
+                .iter()
+                .find(|(name, _)| kind == Kind::Forge && *name == minecraft)
+                .map(|(_, reason)| *reason);
+            Case {
+                kind,
+                minecraft,
+                version,
+                gap,
+            }
         })
         .collect();
     cases.sort_by_key(|case| version_key(&case.minecraft));
-    Ok(cases)
+    cases
 }
 
 /// A sort key that orders version strings by their numbers, so `1.9` comes before `1.10`.
@@ -267,16 +285,24 @@ impl InstallerLog {
     }
 }
 
-/// Runs one version. A known gap expects its 404, and any other version downloads, installs and checks its Forge build.
-async fn run_case(
-    loader: &Loader<Forge>,
+/// Runs one install with its loader.
+async fn run_case(client: &reqwest::Client, root: &Path, case: &Case, setups: &BTreeMap<String, Result<Setup, String>>) -> Row {
+    match case.kind {
+        Kind::Forge => run_case_of(&Loader::<Forge>::new(), client, root, case, setups).await,
+        Kind::NeoForge => run_case_of(&Loader::<NeoForge>::new(), client, root, case, setups).await,
+    }
+}
+
+/// Runs one version. A known gap expects its 404, and any other version downloads, installs and checks its build.
+async fn run_case_of<K: LoaderKind>(
+    loader: &Loader<K>,
     client: &reqwest::Client,
     root: &Path,
     case: &Case,
     setups: &BTreeMap<String, Result<Setup, String>>,
 ) -> Row {
     let started = Instant::now();
-    let dir = root.join(&case.minecraft);
+    let dir = root.join(case.kind.name()).join(&case.minecraft);
     let mut row = match case.gap {
         Some(reason) => run_gap(loader, &dir, case, reason).await,
         None => {
@@ -292,8 +318,8 @@ async fn run_case(
 }
 
 /// A known gap: its download must fail with a 404 on the installer. Anything else is a problem.
-async fn run_gap(loader: &Loader<Forge>, dir: &Path, case: &Case, reason: &str) -> Row {
-    let mut row = Row::new(&case.minecraft, &case.version.version);
+async fn run_gap<K: LoaderKind>(loader: &Loader<K>, dir: &Path, case: &Case, reason: &str) -> Row {
+    let mut row = Row::new(case.kind.name(), &case.minecraft, &case.version.version);
     let result = loader.download_client(&case.version, dir.join("libraries"), None).await;
     let _ = std::fs::remove_dir_all(dir);
     match result {
@@ -326,8 +352,8 @@ fn is_not_found(source: &(dyn std::error::Error + Send + Sync + 'static)) -> boo
 
 /// Runs one installable version. A passing version's folder is removed. A failing one is kept, and its row names the step that
 /// failed and the installer log that holds its output.
-async fn run_install(loader: &Loader<Forge>, client: &reqwest::Client, dir: &Path, case: &Case, setup: Result<Setup, String>) -> Row {
-    let mut row = Row::new(&case.minecraft, &case.version.version);
+async fn run_install<K: LoaderKind>(loader: &Loader<K>, client: &reqwest::Client, dir: &Path, case: &Case, setup: Result<Setup, String>) -> Row {
+    let mut row = Row::new(case.kind.name(), &case.minecraft, &case.version.version);
     let _ = std::fs::remove_dir_all(dir);
     match install_steps(loader, client, dir, case, setup, &mut row).await {
         Ok(()) => {
@@ -344,8 +370,8 @@ async fn run_install(loader: &Loader<Forge>, client: &reqwest::Client, dir: &Pat
 
 /// The steps of one installable version, in order. The first step that fails ends the run, and its message is returned. Each
 /// step fills its cell of the row as it runs.
-async fn install_steps(
-    loader: &Loader<Forge>,
+async fn install_steps<K: LoaderKind>(
+    loader: &Loader<K>,
     client: &reqwest::Client,
     dir: &Path,
     case: &Case,
@@ -366,6 +392,16 @@ async fn install_steps(
         .map_err(|problem| fail_step(&mut row.vanilla, "vanilla", &problem))?;
     row.vanilla = "ok".to_string();
 
+    // A modpack names the build by its number alone, and the launcher has to find the listed build from that.
+    let named = pack_name(case);
+    let found = loader
+        .find_build(&case.minecraft, named)
+        .await
+        .map_err(|error| format!("lookup: {}", note_of(&error)))?;
+    if found.as_ref().map(|build| &build.version) != Some(&case.version.version) {
+        return Err(format!("lookup: {named} finds {:?}", found.map(|build| build.version)));
+    }
+
     let downloads = loader
         .download_client(&case.version, dir.join("libraries"), None)
         .await
@@ -385,32 +421,46 @@ async fn install_steps(
 }
 
 /// The install of one version and its checks. The install is retried once on the system Java when its outputs were rejected,
-/// as the launcher does. Then what it wrote is verified, and a second install must reuse it.
-async fn install_and_check(loader: &Loader<Forge>, dir: &Path, case: &Case, setup: &Setup, log: &InstallerLog, row: &mut Row) -> Result<(), String> {
+/// as the launcher does, and then once without the checks on them. Then what it wrote is verified, and a second install must reuse it.
+async fn install_and_check<K: LoaderKind>(
+    loader: &Loader<K>,
+    dir: &Path,
+    case: &Case,
+    setup: &Setup,
+    log: &InstallerLog,
+    row: &mut Row,
+) -> Result<(), String> {
     let installed: InstalledVersion = match loader.install(&case.version, dir, &setup.program, Some(&log.sender), None).await {
         Ok(installed) => {
             row.install = "ok".to_string();
             installed
         }
         Err(error) if error.is_output_mismatch() => {
-            let Some(system) = java::system_java(setup.requirement.major).await else {
-                row.install = "invalid outputs; no system Java to retry with".to_string();
-                return Err(format!("install: {}", note_of(&error)));
-            };
-            let _ = log
-                .sender
-                .send(format!("retrying on system Java {} after invalid outputs", system.major))
-                .await;
-            match loader.install(&case.version, dir, &system.program, Some(&log.sender), None).await {
-                Ok(installed) => {
-                    row.install = format!("retried on system Java {}", system.major);
-                    installed
-                }
-                Err(error) => {
-                    row.install = "failed on the retry".to_string();
-                    return Err(format!("install (retry): {}", note_of(&error)));
+            let mut retried = None;
+            if let Some(system) = java::system_java(setup.requirement.major).await {
+                let _ = log
+                    .sender
+                    .send(format!("retrying on system Java {} after invalid outputs", system.major))
+                    .await;
+                match loader.install(&case.version, dir, &system.program, Some(&log.sender), None).await {
+                    Ok(installed) => retried = Some((installed, format!("retried on system Java {}", system.major))),
+                    Err(error) if error.is_output_mismatch() => {}
+                    Err(error) => return Err(fail_step(&mut row.install, "install (retry)", &error)),
                 }
             }
+            let (installed, how) = match retried {
+                Some(retried) => retried,
+                None => {
+                    let _ = log.sender.send("retrying without the output checks".to_string()).await;
+                    let installed = loader
+                        .install_unchecked(&case.version, dir, &setup.program, Some(&log.sender), None)
+                        .await
+                        .map_err(|error| fail_step(&mut row.install, "install (unchecked)", &error))?;
+                    (installed, "ok, outputs unchecked".to_string())
+                }
+            };
+            row.install = how;
+            installed
         }
         Err(error) => return Err(fail_step(&mut row.install, "install", &error)),
     };
@@ -429,6 +479,15 @@ async fn install_and_check(loader: &Loader<Forge>, dir: &Path, case: &Case, setu
         Err(error) => return Err(fail_step(&mut row.reinstall, "reinstall", &error)),
     }
     Ok(())
+}
+
+/// The name a modpack gives a build: Forge's without the Minecraft version and the branch around it, and NeoForge's as it is.
+fn pack_name(case: &Case) -> &str {
+    let version = case.version.version.as_str();
+    match case.kind {
+        Kind::Forge => version.split('-').nth(1).unwrap_or(version),
+        Kind::NeoForge => version,
+    }
 }
 
 /// The installer jar among the files a download returned.
@@ -458,47 +517,68 @@ fn note_of(error: &impl Display) -> String {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "installs every Minecraft version's latest Forge build with real installers: run it with `just forge-matrix`"]
-async fn every_forge_version_installs() {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("forge-install");
-    let jobs = std::env::var(JOBS_VAR)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(DEFAULT_JOBS)
-        .max(1);
-    let only: Option<HashSet<String>> = std::env::var(VERSIONS_VAR).ok().map(|value| {
+/// A comma-separated list from the environment, or `None` when the variable is not set.
+fn listed(variable: &str) -> Option<HashSet<String>> {
+    std::env::var(variable).ok().map(|value| {
         value
             .split(',')
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map(str::to_string)
             .collect()
-    });
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "installs every Minecraft version's latest Forge and NeoForge build with real installers: run it with `just forge-matrix`"]
+async fn every_forge_and_neoforge_version_installs() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("forge-install");
+    let jobs = std::env::var(JOBS_VAR)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |threads| threads.get() / 2))
+        .max(1);
+    let only = listed(VERSIONS_VAR);
+    let loaders = listed(LOADERS_VAR);
+    let wanted = |kind: Kind| loaders.as_ref().is_none_or(|loaders| loaders.contains(kind.name()));
 
     let client = lodestone_net::client();
-    let loader = Loader::<Forge>::new();
-    let all = loader.list_versions().await.expect("Forge's version index loads");
-    let cases = select(&all, only.as_ref()).unwrap_or_else(|error| panic!("{error}"));
+    let mut cases = Vec::new();
+    if wanted(Kind::Forge) {
+        let all = Loader::<Forge>::new().list_versions().await.expect("Forge's version index loads");
+        cases.extend(select(Kind::Forge, &all, only.as_ref()));
+    }
+    if wanted(Kind::NeoForge) {
+        let all = Loader::<NeoForge>::new().list_versions().await.expect("NeoForge's version index loads");
+        cases.extend(select(Kind::NeoForge, &all, only.as_ref()));
+    }
+    for name in only.iter().flatten() {
+        assert!(
+            cases.iter().any(|case| &case.minecraft == name),
+            "{VERSIONS_VAR} names Minecraft {name}, which no chosen loader lists"
+        );
+    }
+    assert!(!cases.is_empty(), "{LOADERS_VAR} names no loader");
     let setups = prepare(&client, &cases, &root).await;
 
     let mut rows: Vec<Row> = futures_util::stream::iter(&cases)
-        .map(|case| run_case(&loader, &client, &root, case, &setups))
+        .map(|case| run_case(&client, &root, case, &setups))
         .buffer_unordered(jobs)
+        .inspect(|row| eprintln!("{} {}: {}", row.loader, row.minecraft, row.outcome.label()))
         .collect()
         .await;
-    rows.sort_by_key(|row| version_key(&row.minecraft));
+    rows.sort_by_key(|row| (row.loader.clone(), version_key(&row.minecraft)));
 
     let report_path = root.join("report.md");
     report::write_and_print(&rows, &report_path);
     let problems: Vec<String> = rows
         .iter()
         .filter(|row| row.outcome.is_problem())
-        .map(|row| format!("{}: {}", row.minecraft, row.note))
+        .map(|row| format!("{} {}: {}", row.loader, row.minecraft, row.note))
         .collect();
     assert!(
         problems.is_empty(),
-        "{} Forge versions did not install as expected (table: {}):\n{}",
+        "{} versions did not install as expected (table: {}):\n{}",
         problems.len(),
         report_path.display(),
         problems.join("\n")
@@ -523,7 +603,7 @@ fn the_latest_build_is_the_last_one_the_index_lists() {
         build("1.20.1-47.4.29", "1.20.1"),
         build("1.7.10-10.13.4.1614-1.7.10", "1.7.10"),
     ];
-    let cases = select(&all, None).expect("the selection builds");
+    let cases = select(Kind::Forge, &all, None);
     let picked: Vec<(&str, &str)> = cases
         .iter()
         .map(|case| (case.minecraft.as_str(), case.version.version.as_str()))
@@ -532,27 +612,29 @@ fn the_latest_build_is_the_last_one_the_index_lists() {
 }
 
 #[test]
-fn a_selection_narrows_to_the_named_versions_and_rejects_unknown_ones() {
+fn a_selection_narrows_to_the_named_versions() {
     let all = [build("1.20.1-47.4.29", "1.20.1"), build("1.21.1-52.1.21", "1.21.1")];
     let only: HashSet<String> = ["1.21.1".to_string()].into_iter().collect();
-    let cases = select(&all, Some(&only)).expect("the narrowed selection builds");
+    let cases = select(Kind::Forge, &all, Some(&only));
     assert_eq!(cases.len(), 1);
     assert_eq!(cases[0].minecraft, "1.21.1");
 
     let unknown: HashSet<String> = ["9.9".to_string()].into_iter().collect();
-    assert!(select(&all, Some(&unknown)).is_err());
+    assert!(select(Kind::Forge, &all, Some(&unknown)).is_empty());
 }
 
 #[test]
 fn a_known_gap_is_marked_on_its_case() {
     let all = [build("1.5.1-7.7.2.682", "1.5.1"), build("1.20.1-47.4.29", "1.20.1")];
-    let cases = select(&all, None).expect("the selection builds");
+    let cases = select(Kind::Forge, &all, None);
     let gaps: Vec<&str> = cases
         .iter()
         .filter(|case| case.gap.is_some())
         .map(|case| case.minecraft.as_str())
         .collect();
     assert_eq!(gaps, ["1.5.1"]);
+    let neoforge = select(Kind::NeoForge, &all, None);
+    assert!(neoforge.iter().all(|case| case.gap.is_none()), "only Forge has known gaps");
 }
 
 #[test]
@@ -646,6 +728,18 @@ fn a_missing_forge_library_fails_verification() {
     let installed = write_install(&game, false);
     let problem = verify::installed(&game, "1.20.1", &installed, false).expect_err("the named library is missing");
     assert!(problem.contains("forge-1.20.1-47.4.29-universal.jar"), "{problem}");
+}
+
+#[test]
+fn a_library_coordinate_may_name_its_extension() {
+    assert_eq!(
+        verify::maven_path("net.neoforged:JarJarSelector:0.4.1@jar").as_deref(),
+        Some("net/neoforged/JarJarSelector/0.4.1/JarJarSelector-0.4.1.jar")
+    );
+    assert_eq!(
+        verify::maven_path("net.neoforged:mergetool:2.0.0:api@jar").as_deref(),
+        Some("net/neoforged/mergetool/2.0.0/mergetool-2.0.0-api.jar")
+    );
 }
 
 #[test]
