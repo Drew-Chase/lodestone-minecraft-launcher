@@ -67,9 +67,9 @@ pub struct LoaderVersion {
     /// The Minecraft version this loader version is for, when known.
     ///
     /// `versions_for_minecraft` always binds it. `list_versions` binds it for
-    /// forge (derivable from the combined version string) and vanilla (the
+    /// forge and neoforge (both carry it in their own version) and vanilla (the
     /// version *is* the Minecraft version), and leaves it `None` for
-    /// fabric/quilt/neoforge. `download_client` requires it.
+    /// fabric/quilt. `download_client` requires it.
     pub minecraft: Option<String>,
     /// Whether this is a stable build (see DESIGN.md §5 for per-kind rules).
     pub stable: bool,

@@ -13,9 +13,10 @@ use lodestone_net::download::Target;
 use crate::error::LoaderError;
 use crate::http::{download_files, get_json};
 use crate::install::{installer_jar, run_server_installer_task};
-use crate::meta::LoaderVersion;
+use crate::neoforge::LEGACY_MINECRAFT;
+use crate::unchecked::UncheckedInstaller;
 use crate::vanilla::fetch_error;
-use crate::{Forge, Loader, NeoForge};
+use crate::{Forge, Loader, LoaderKind, NeoForge};
 
 /// The start scripts a Forge or NeoForge installer writes beside a server, which the pack leaves out.
 const INSTALLER_SCRIPTS: [&str; 2] = ["run.sh", "run.bat"];
@@ -88,8 +89,7 @@ pub async fn install(
                 return Err(unavailable("forge", minecraft));
             };
             let staging = dir.join(INSTALLER_DIR);
-            let version = LoaderVersion::new(version, Some(minecraft.to_string()), true);
-            let jars = Loader::<Forge>::new().download_client(&version, &staging, None).await?;
+            let jars = download::<Forge>(minecraft, version, &staging).await?;
             run_installer("forge", FORGE_FLAG, &staging, &jars, java, dir, lines).await
         }
         ServerKind::NeoForge => {
@@ -97,9 +97,17 @@ pub async fn install(
                 return Err(unavailable("neoforge", minecraft));
             };
             let staging = dir.join(INSTALLER_DIR);
-            let version = LoaderVersion::new(version, Some(minecraft.to_string()), true);
-            let jars = Loader::<NeoForge>::new().download_client(&version, &staging, None).await?;
-            run_installer("neoforge", NEOFORGE_FLAG, &staging, &jars, java, dir, lines).await
+            let jars = download::<NeoForge>(minecraft, version, &staging).await?;
+            run_installer(
+                "neoforge",
+                if minecraft == LEGACY_MINECRAFT { FORGE_FLAG } else { NEOFORGE_FLAG },
+                &staging,
+                &jars,
+                java,
+                dir,
+                lines,
+            )
+            .await
         }
     }
 }
@@ -204,6 +212,17 @@ async fn fabric(http: &reqwest::Client, minecraft: &str, loader_version: Option<
     Ok(Launch::Jar(FABRIC_LAUNCHER.to_string()))
 }
 
+/// Downloads the installer of the build `wanted` names for `minecraft` into `staging`. `wanted` is written as a modpack
+/// writes it, so the listed build it means is looked up first.
+async fn download<K: LoaderKind>(minecraft: &str, wanted: &str, staging: &Path) -> Result<Vec<PathBuf>, LoaderError> {
+    let loader = Loader::<K>::new();
+    let build = loader.find_build(minecraft, wanted).await?.ok_or_else(|| LoaderError::VersionNotFound {
+        version: wanted.to_string(),
+        minecraft: minecraft.to_string(),
+    })?;
+    loader.download_client(&build, staging, None).await
+}
+
 /// Runs the installer among `jars` into `dir`, then finds the launch files the run wrote, and removes the installer
 /// folder `staging`.
 #[allow(clippy::too_many_arguments)]
@@ -219,7 +238,14 @@ async fn run_installer(
     let Some(installer) = installer_jar(jars) else {
         return Err(LoaderError::InstallerMissing { loader });
     };
-    run_server_installer_task(loader, java, installer, flag, dir, lines).await?;
+    match run_server_installer_task(loader, java, installer, flag, dir, lines).await {
+        // The outputs depend on the zlib of the Java that builds them, so a Java with another one is not checked against them.
+        Err(error) if error.is_output_mismatch() => {
+            let copy = UncheckedInstaller::create(loader, installer).await?;
+            run_server_installer_task(loader, java, copy.path(), flag, dir, lines).await?;
+        }
+        result => result?,
+    }
     let launch = launch_of(dir, loader)?;
     remove_installer_scripts(dir);
     let _ = std::fs::remove_dir_all(staging);

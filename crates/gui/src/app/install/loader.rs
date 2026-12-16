@@ -6,6 +6,7 @@ use std::path::Path;
 
 use lodestone_loaders::{self as loaders, LoaderKind};
 use tokio::sync::mpsc;
+use tracing::warn;
 
 use super::ensure;
 use super::java::system as system_java;
@@ -34,7 +35,8 @@ pub(crate) async fn install(
 }
 
 /// Finds the build the modal chose among the loader's builds for `mc`, and installs it. An installer whose processors
-/// write files that fail their checks runs once more on the system Java, when that is at least `game_major`.
+/// write files that fail their checks runs once more on the system Java, when that is at least `game_major`, and then once
+/// without those checks, so a machine whose zlib compresses differently can still install.
 async fn run<K: LoaderKind>(
     shared: &Path,
     mc: &str,
@@ -49,32 +51,48 @@ async fn run<K: LoaderKind>(
     let _loader = ensure::lock("loader".to_string()).await;
     let handle = loaders::Loader::<K>::new();
     let version = handle
-        .versions_for_minecraft(mc)
+        .find_build(mc, loader_version)
         .await
         .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|candidate| candidate.version == loader_version)
         .ok_or_else(|| {
             lang::t_with(
                 "install.loader.unavailable",
                 &[("loader", K::NAME), ("version", loader_version), ("mc", mc)],
             )
         })?;
-    let installed = match handle.install(&version, shared, java, lines, None).await {
-        Ok(installed) => installed,
-        Err(error) if error.is_output_mismatch() => {
-            let Some(system) = system_java(game_major).await else {
-                return Err(error.to_string());
-            };
-            if let Some(lines) = lines {
-                let _ = lines.send(lang::t("install.loader.system_java").to_owned()).await;
-            }
-            handle
-                .install(&version, shared, &system.program, lines, None)
-                .await
-                .map_err(|error| error.to_string())?
-        }
-        Err(error) => return Err(error.to_string()),
+    let failure = match handle.install(&version, shared, java, lines, None).await {
+        Ok(installed) => return Ok(installed.id),
+        Err(error) => error,
     };
-    Ok(installed.id)
+    if !failure.is_output_mismatch() {
+        return Err(failure.to_string());
+    }
+    // The files the processors build depend on the zlib of the Java that runs them. Another Java may build the ones the
+    // installer expects, so that is tried first.
+    if let Some(system) = system_java(game_major).await {
+        say(lines, "install.loader.system_java").await;
+        match handle.install(&version, shared, &system.program, lines, None).await {
+            Ok(installed) => return Ok(installed.id),
+            Err(error) if error.is_output_mismatch() => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    warn!(
+        "{} {} builds files with other hashes on this Java, so they are not checked",
+        K::NAME,
+        version.version
+    );
+    say(lines, "install.loader.unchecked").await;
+    handle
+        .install_unchecked(&version, shared, java, lines, None)
+        .await
+        .map(|installed| installed.id)
+        .map_err(|error| error.to_string())
+}
+
+/// Tells the install's observer what happens next, from the catalogue key `key`.
+async fn say(lines: Option<&mpsc::Sender<String>>, key: &'static str) {
+    if let Some(lines) = lines {
+        let _ = lines.send(lang::t(key).to_owned()).await;
+    }
 }

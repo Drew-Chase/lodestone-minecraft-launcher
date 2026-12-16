@@ -15,7 +15,7 @@ use crate::app::components::launch_rows;
 use crate::app::components::panel::{bordered_panel, divided, divided_panel};
 use crate::app::components::setting_row::{self, described_setting, setting};
 use crate::app::components::{Select, TextButton, Toggle, anim};
-use crate::app::install::catalog::VersionEntry;
+use crate::app::install::catalog::{VersionEntry, is_same_build};
 use crate::app::lang;
 use crate::app::pages::library::instance::{Instance, Loader};
 use crate::app::theme::{color, fonts};
@@ -81,7 +81,11 @@ fn loader_control<'a>(instance: &'a Instance, builds: Option<&'a [LoaderVersion]
     let (ink, fill) = loader_palette(instance.loader);
     let badge = Badge::new(instance.loader.label(), ink, fill).with_loader(instance.loader);
     let versions: Vec<String> = builds.unwrap_or_default().iter().map(|build| build.version.clone()).collect();
-    let selected = versions.iter().position(|version| Some(version) == instance.loader_version.as_ref());
+    let selected = instance.loader_version.as_ref().and_then(|current| {
+        versions
+            .iter()
+            .position(|version| is_same_build(instance.loader, &instance.mc_version, version, current))
+    });
     let picks = versions.clone();
     let build = Select::new(versions, selected)
         .placeholder(lang::t("instance.settings.loader_loading"))

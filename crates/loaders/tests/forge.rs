@@ -44,3 +44,16 @@ fn versions_for_an_unknown_minecraft_version_are_empty() {
     let index: BTreeMap<String, Vec<String>> = serde_json::from_str(SAMPLE_INDEX).expect("real metadata shape");
     assert!(!index.contains_key("2.0.0"));
 }
+
+#[test]
+fn a_build_is_found_however_a_pack_writes_it() {
+    use crate::Loader;
+    let same = |minecraft, listed, wanted| Loader::<Forge>::is_same_build(minecraft, listed, wanted);
+    for wanted in ["10.13.4.1614", "1.7.10-10.13.4.1614", "1.7.10-10.13.4.1614-1.7.10"] {
+        assert!(same("1.7.10", "1.7.10-10.13.4.1614-1.7.10", wanted), "{wanted}");
+    }
+    assert!(same("1.7.2", "1.7.2-10.12.2.1161-mc172", "1.7.2-10.12.2.1161"));
+    assert!(same("1.20.1", "1.20.1-47.4.10", "47.4.10"));
+    assert!(!same("1.20.1", "1.20.1-47.4.10", "1.20.1-47.4.1"));
+    assert!(!same("1.7.10", "1.7.10-10.13.4.1614-1.7.10", "1.7.10-10.13.4.1558"));
+}

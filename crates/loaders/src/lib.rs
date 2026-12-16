@@ -63,6 +63,7 @@ pub mod mojang;
 mod neoforge;
 mod quilt;
 pub mod server;
+mod unchecked;
 mod vanilla;
 
 pub use error::LoaderError;
@@ -124,6 +125,25 @@ pub trait LoaderKind: sealed::Sealed + Send + Sync + 'static {
         progress: Option<&Sender<DownloadProgress>>,
     ) -> impl Future<Output = Result<InstalledVersion, LoaderError>> + Send;
 
+    /// The same install, without checking the files the installer's processors build against the hashes it lists. For an
+    /// installer that failed with [`LoaderError::is_output_mismatch`]. A loader that runs no installer installs as usual.
+    fn install_unchecked(
+        http: &reqwest::Client,
+        version: &LoaderVersion,
+        game_dir: &Path,
+        java: &Path,
+        lines: Option<&Sender<String>>,
+        progress: Option<&Sender<DownloadProgress>>,
+    ) -> impl Future<Output = Result<InstalledVersion, LoaderError>> + Send {
+        Self::install(http, version, game_dir, java, lines, progress)
+    }
+
+    /// The part of a build's version that tells it apart among the builds for `minecraft`. Modpacks and other launchers name
+    /// a build by it, with or without the Minecraft version its own source writes around it.
+    fn build_key<'a>(_minecraft: &str, version: &'a str) -> &'a str {
+        version
+    }
+
     /// Extracts mod metadata from a jar file. The detected format wins:
     /// `ModInfo.loader` reports what was actually found, never the requested kind.
     fn extract_mod_info(jar: &Path) -> Result<ModInfo, LoaderError>;
@@ -173,6 +193,22 @@ impl<K: LoaderKind> Loader<K> {
         K::versions_for_minecraft(&self.http, minecraft).await
     }
 
+    /// The listed build for `minecraft` that `wanted` names, or `None` when there is none. An exact name wins, and otherwise
+    /// the build `wanted` means as a modpack writes it: `10.13.4.1614` finds `1.7.10-10.13.4.1614-1.7.10`.
+    pub async fn find_build(&self, minecraft: &str, wanted: &str) -> Result<Option<LoaderVersion>, LoaderError> {
+        let mut builds = self.versions_for_minecraft(minecraft).await?;
+        let found = builds
+            .iter()
+            .position(|build| build.version == wanted)
+            .or_else(|| builds.iter().position(|build| Self::is_same_build(minecraft, &build.version, wanted)));
+        Ok(found.map(|index| builds.swap_remove(index)))
+    }
+
+    /// Whether two names mean the same build for `minecraft`, however each writes the Minecraft version around it.
+    pub fn is_same_build(minecraft: &str, a: &str, b: &str) -> bool {
+        K::build_key(minecraft, a) == K::build_key(minecraft, b)
+    }
+
     /// Downloads the loader version's client-side libraries into `into` and returns
     /// their paths. Progress events flow through `progress` when given.
     ///
@@ -205,6 +241,20 @@ impl<K: LoaderKind> Loader<K> {
         progress: Option<&Sender<DownloadProgress>>,
     ) -> Result<InstalledVersion, LoaderError> {
         K::install(&self.http, version, game_dir.as_ref(), java.as_ref(), lines, progress).await
+    }
+
+    /// Installs as [`Loader::install`] does, but does not check the files the installer's processors build against the
+    /// hashes the installer lists. Those hashes depend on the zlib of the Java that runs it, so an install that failed with
+    /// [`LoaderError::is_output_mismatch`] can finish this way. Every downloaded file is still checked.
+    pub async fn install_unchecked(
+        &self,
+        version: &LoaderVersion,
+        game_dir: impl AsRef<Path>,
+        java: impl AsRef<Path>,
+        lines: Option<&Sender<String>>,
+        progress: Option<&Sender<DownloadProgress>>,
+    ) -> Result<InstalledVersion, LoaderError> {
+        K::install_unchecked(&self.http, version, game_dir.as_ref(), java.as_ref(), lines, progress).await
     }
 
     /// Extracts mod metadata from a jar file.

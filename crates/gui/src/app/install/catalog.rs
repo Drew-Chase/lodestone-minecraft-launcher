@@ -119,6 +119,16 @@ pub async fn loader_builds(loader: Loader, mc: &str) -> Result<Vec<LoaderVersion
     Ok(builds)
 }
 
+/// Whether `a` and `b` name the same build of `loader` for Minecraft `mc`. A modpack may name a build without the Minecraft
+/// version its loader writes around it.
+pub fn is_same_build(loader: Loader, mc: &str, a: &str, b: &str) -> bool {
+    match loader {
+        Loader::Forge => loaders::Loader::<loaders::Forge>::is_same_build(mc, a, b),
+        Loader::NeoForge => loaders::Loader::<loaders::NeoForge>::is_same_build(mc, a, b),
+        Loader::Vanilla | Loader::Fabric | Loader::Quilt => a == b,
+    }
+}
+
 async fn builds_for<K: LoaderKind>(mc: &str) -> Result<Vec<LoaderVersion>, String> {
     loaders::Loader::<K>::new()
         .versions_for_minecraft(mc)

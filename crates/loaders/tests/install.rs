@@ -285,3 +285,18 @@ fn a_missing_java_program_is_reported_as_a_launch_failure() {
     assert!(matches!(error, LoaderError::InstallerLaunch { .. }), "got {error:?}");
     let _ = std::fs::remove_dir_all(&game_dir);
 }
+
+#[test]
+fn a_renamed_version_names_itself_and_leaves_no_old_folder() {
+    let game_dir = std::env::temp_dir().join(format!("lodestone-loaders-rename-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&game_dir);
+    let json = serde_json::json!({"id": "1.20.1-forge-47.1.28", "inheritsFrom": "1.20.1"});
+    let installed = write_version(&game_dir, "1.20.1-forge-47.1.28", &json).expect("the version writes");
+    let renamed = rename_version(&game_dir, &installed, "1.20.1-neoforge-47.1.28").expect("the version renames");
+    assert_eq!(renamed.id, "1.20.1-neoforge-47.1.28");
+    let text = std::fs::read_to_string(&renamed.json).expect("the renamed JSON is there");
+    let written: serde_json::Value = serde_json::from_str(&text).expect("it is JSON");
+    assert_eq!(written, serde_json::json!({"id": "1.20.1-neoforge-47.1.28", "inheritsFrom": "1.20.1"}));
+    assert!(!game_dir.join("versions/1.20.1-forge-47.1.28").exists());
+    let _ = std::fs::remove_dir_all(&game_dir);
+}

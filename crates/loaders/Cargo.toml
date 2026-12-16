@@ -23,10 +23,10 @@ simple_download_utility = { workspace = true }
 modcrawl = { workspace = true }
 zipcrawl = { workspace = true }
 toml = "1"
+zip = "9"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
-zip = "9"
 # The Java manifest types behind piston-mc's `java` feature, which the matrix test reads Mojang's runtimes with.
 piston-mc = { workspace = true, features = ["java"] }
 

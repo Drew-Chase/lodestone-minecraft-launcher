@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc::Sender;
 
 use crate::error::LoaderError;
+use crate::unchecked::UncheckedInstaller;
 
 /// A version an install produced: its id and the version JSON on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,22 @@ pub(crate) fn write_version(game_dir: &Path, id: &str, json: &serde_json::Value)
         id: id.to_string(),
         json: path,
     })
+}
+
+/// Gives an installed version the id `id`: its JSON moves to `versions/<id>/<id>.json` and names itself `id`.
+pub(crate) fn rename_version(game_dir: &Path, installed: &InstalledVersion, id: &str) -> Result<InstalledVersion, LoaderError> {
+    let failed = |source| LoaderError::Io {
+        path: installed.json.clone(),
+        source,
+    };
+    let text = std::fs::read_to_string(&installed.json).map_err(failed)?;
+    let mut json: serde_json::Value = serde_json::from_str(&text).map_err(|error| failed(error.into()))?;
+    json["id"] = id.into();
+    let renamed = write_version(game_dir, id, &json)?;
+    if installed.id != id {
+        std::fs::remove_dir_all(game_dir.join("versions").join(&installed.id)).map_err(failed)?;
+    }
+    Ok(renamed)
 }
 
 /// Writes an empty launcher profile into `game_dir` unless one is there already.
@@ -129,7 +146,7 @@ fn version_folders(game_dir: &Path) -> Result<BTreeSet<String>, LoaderError> {
 
 /// Runs `java -jar <installer> <flag> <game_dir>` in `spawn_blocking` and returns the
 /// loader's version, the new folder whose JSON inherits from `minecraft`.
-pub(crate) async fn run_installer_task(
+async fn run_installer_task(
     loader: &'static str,
     minecraft: &str,
     java: &Path,
@@ -157,6 +174,25 @@ pub(crate) async fn run_installer_task(
             status: "stopped".to_string(),
             output: error.to_string(),
         })?
+}
+
+/// Runs a client installer, as it is or, with `checked` off, as a copy that does not check the files its processors build.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_client_installer(
+    loader: &'static str,
+    minecraft: &str,
+    java: &Path,
+    installer: &Path,
+    flag: &'static str,
+    game_dir: &Path,
+    lines: Option<&Sender<String>>,
+    checked: bool,
+) -> Result<InstalledVersion, LoaderError> {
+    if checked {
+        return run_installer_task(loader, minecraft, java, installer, flag, game_dir, lines).await;
+    }
+    let copy = UncheckedInstaller::create(loader, installer).await?;
+    run_installer_task(loader, minecraft, java, copy.path(), flag, game_dir, lines).await
 }
 
 /// Runs `java -jar <installer> <flag> <dir>` in `dir` on the blocking pool, and waits for it to finish. Output lines go to
