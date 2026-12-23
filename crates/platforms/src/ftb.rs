@@ -16,8 +16,8 @@ use crate::PlatformKind;
 use crate::error::PlatformError;
 use crate::http::{HYDRATION_CHUNK, download_files, get_json};
 use crate::meta::{
-    Channel, ContentDetails, ContentType, ContentVersion, DescriptionFormat, Facets, Modpack, ModpackFile, ProjectInfo, SearchPage, SearchQuery,
-    SearchResult,
+    Channel, ContentDetails, ContentType, ContentVersion, Creator, CreatorKind, CreatorProfile, DescriptionFormat, Facets, Modpack, ModpackFile,
+    ProjectInfo, SearchPage, SearchQuery, SearchResult,
 };
 use crate::modpack::combined_forge;
 use crate::paths::is_contained;
@@ -144,6 +144,14 @@ fn largest_art(art: Vec<FtbArt>) -> Option<String> {
         .and_then(|art| art.url)
 }
 
+/// Someone a pack credits. FTB's own packs credit its team.
+#[derive(Debug, Deserialize)]
+struct FtbAuthor {
+    #[serde(default)]
+    id: Option<i64>,
+    name: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct FtbPack {
     id: i64,
@@ -159,6 +167,8 @@ struct FtbPack {
     #[serde(default)]
     art: Vec<FtbArt>,
     #[serde(default)]
+    authors: Vec<FtbAuthor>,
+    #[serde(default)]
     versions: Vec<FtbVersion>,
 }
 
@@ -173,38 +183,96 @@ struct FtbSearchResponse {
 }
 
 impl FtbPack {
+    fn author(&self) -> Option<String> {
+        self.authors.first().map(|author| author.name.clone())
+    }
+
     fn into_details(self) -> ContentDetails {
+        let author = self.author();
+        let creators = self
+            .authors
+            .into_iter()
+            .map(|author| Creator {
+                id: author.id.map(|id| id.to_string()),
+                kind: CreatorKind::User,
+                handle: None,
+                name: author.name,
+                role: None,
+                avatar_url: None,
+            })
+            .collect();
         ContentDetails {
             id: self.id.to_string(),
             slug: self.slug,
             name: self.name,
-            author: None,
+            author,
             summary: self.synopsis.unwrap_or_default(),
             description: self.description,
             description_format: DescriptionFormat::default(),
             downloads: self.installs.unwrap_or(0).max(0) as u64,
             icon_url: largest_art(self.art),
-            web_url: None,
+            web_url: Some(web_page(self.id)),
             content_type: ContentType::Modpack,
-            info: ProjectInfo::default(),
+            info: ProjectInfo {
+                creators,
+                ..ProjectInfo::default()
+            },
         }
     }
 
     fn into_search_result(self) -> SearchResult {
         SearchResult {
+            author: self.author(),
             id: self.id.to_string(),
             slug: self.slug,
             name: self.name,
-            author: None,
             description: self.synopsis.unwrap_or_default(),
             downloads: self.installs.unwrap_or(0).max(0) as u64,
             icon_url: largest_art(self.art),
             banner_url: None,
-            web_url: None,
+            web_url: Some(web_page(self.id)),
             updated: None,
             content_type: ContentType::Modpack,
         }
     }
+}
+
+/// How many of FTB's packs are read to find the ones a creator is credited on. FTB lists about this many.
+const CREATOR_PACKS: u32 = 100;
+
+/// The creator called `name`, with the packs that credit them. FTB has no list of a creator's packs, so its own list is read and every
+/// pack in it looked at. `None` when no pack credits the name.
+pub(crate) async fn creator_named(http: &reqwest::Client, name: &str) -> Result<Option<CreatorProfile>, PlatformError> {
+    let query = SearchQuery {
+        limit: CREATOR_PACKS,
+        ..SearchQuery::new(ContentType::Modpack)
+    };
+    let page = <Ftb as PlatformKind>::search(http, None, &query).await?;
+    Ok(profile_of(name, page.hits))
+}
+
+/// The profile of `name` over the packs of `hits` that credit them.
+fn profile_of(name: &str, hits: Vec<SearchResult>) -> Option<CreatorProfile> {
+    let projects: Vec<SearchResult> = hits
+        .into_iter()
+        .filter(|hit| hit.author.as_deref().is_some_and(|author| author.eq_ignore_ascii_case(name)))
+        .collect();
+    let name = projects.first()?.author.clone()?;
+    Some(CreatorProfile {
+        id: None,
+        handle: None,
+        name,
+        kind: CreatorKind::User,
+        avatar_url: None,
+        bio: None,
+        web_url: None,
+        projects,
+    })
+}
+
+/// The address of a pack's page on FTB's site, which finds a pack by its id. The API gives no address of its own.
+fn web_page(id: i64) -> String {
+    format!("https://www.feed-the-beast.com/modpacks/{id}")
 }
 
 fn version_targets(version: &FtbVersion) -> (Vec<String>, Vec<String>) {

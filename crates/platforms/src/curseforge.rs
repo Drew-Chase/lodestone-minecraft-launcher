@@ -17,16 +17,18 @@ use crate::PlatformKind;
 use crate::error::PlatformError;
 use crate::http::{download_files, file_target, get_json, with_query};
 use crate::meta::{
-    CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, DependencyKind, DescriptionFormat, Facet, Facets,
-    GalleryImage, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort, VersionDependency, banner_from,
+    CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, CreatorKind, DependencyKind, DescriptionFormat, Facet,
+    Facets, GalleryImage, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort, VersionDependency, banner_from,
 };
 use crate::sealed;
 
 mod cdn;
+mod creator;
 mod fingerprint;
 mod latest;
 
 use cdn::direct_url;
+pub(crate) use creator::{creator, creator_named};
 pub use fingerprint::FingerprintMatch;
 pub(crate) use fingerprint::fingerprint_match;
 #[cfg(test)]
@@ -144,6 +146,10 @@ struct CfMod {
 
 #[derive(Debug, Deserialize)]
 struct CfAuthor {
+    #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
+    url: Option<String>,
     name: String,
     #[serde(rename = "avatarUrl", default)]
     avatar_url: Option<String>,
@@ -557,6 +563,9 @@ impl PlatformKind for CurseForge {
             .authors
             .into_iter()
             .map(|author| Creator {
+                id: author.id.map(|id| id.to_string()),
+                kind: CreatorKind::User,
+                handle: None,
                 name: author.name,
                 role: None,
                 avatar_url: author.avatar_url,

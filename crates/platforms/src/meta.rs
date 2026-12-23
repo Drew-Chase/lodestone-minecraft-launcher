@@ -246,9 +246,46 @@ pub struct GalleryImage {
     pub featured: bool,
 }
 
-/// A person on a project's team.
+/// What a creator is on their platform.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CreatorKind {
+    /// One person's account.
+    #[default]
+    User,
+    /// An organization, which several people run. Only Modrinth has them.
+    Organization,
+}
+
+/// A creator with every project they publish on one platform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatorProfile {
+    /// The platform's stable id for the creator, when it has one.
+    pub id: Option<String>,
+    /// The name to show.
+    pub name: String,
+    /// The name in the creator's address, when it differs from what the platform shows.
+    pub handle: Option<String>,
+    /// Whether this is a person or an organization.
+    pub kind: CreatorKind,
+    /// The creator's picture, when they have one.
+    pub avatar_url: Option<String>,
+    /// What the creator says about themselves.
+    pub bio: Option<String>,
+    /// The creator's page on the platform, when it has one.
+    pub web_url: Option<String>,
+    /// The projects, of every content type the launcher lists.
+    pub projects: Vec<SearchResult>,
+}
+
+/// A person on a project's team, or the organization that owns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Creator {
+    /// The platform's stable id for the creator, when it has one.
+    pub id: Option<String>,
+    /// Whether this is a person or an organization.
+    pub kind: CreatorKind,
+    /// The name in the creator's address, when it can differ from the name shown.
+    pub handle: Option<String>,
     /// The person's display name, or their user name when they have none.
     pub name: String,
     /// The person's role on the team, when the platform names one.

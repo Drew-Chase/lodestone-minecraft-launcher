@@ -78,9 +78,9 @@ pub use curseforge::{CurseForge, FingerprintMatch};
 pub use error::PlatformError;
 pub use ftb::Ftb;
 pub use meta::{
-    BundledProject, CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, DependencyKind, DescriptionFormat,
-    Facet, Facets, GalleryImage, Modpack, ModpackArchive, ModpackFile, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort,
-    Side, SkipReason, SkippedFile, VersionDependency,
+    BundledProject, CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, CreatorKind, CreatorProfile,
+    DependencyKind, DescriptionFormat, Facet, Facets, GalleryImage, Modpack, ModpackArchive, ModpackFile, ProjectInfo, ProjectLinks, SearchPage,
+    SearchQuery, SearchResult, SearchSort, Side, SkipReason, SkippedFile, VersionDependency,
 };
 pub use modrinth::Modrinth;
 
@@ -313,7 +313,28 @@ impl Platform<CurseForge> {
     }
 }
 
+impl Platform<CurseForge> {
+    /// The author with this id, with the projects they work on. `None` when CurseForge lists none.
+    pub async fn creator(&self, id: &str) -> Result<Option<CreatorProfile>, PlatformError> {
+        match id.parse() {
+            Ok(id) => curseforge::creator(self.credential.as_deref(), id).await,
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The author with this name, whatever its case. CurseForge only finds authors through their projects, so one whose projects do not
+    /// come up for the name is missed.
+    pub async fn creator_named(&self, name: &str) -> Result<Option<CreatorProfile>, PlatformError> {
+        curseforge::creator_named(self.credential.as_deref(), name).await
+    }
+}
+
 impl Platform<Ftb> {
+    /// The creator with this name, with the packs that credit them first.
+    pub async fn creator_named(&self, name: &str) -> Result<Option<CreatorProfile>, PlatformError> {
+        ftb::creator_named(&self.http, name).await
+    }
+
     /// The installable modpack of one FTB version: its files at their install paths on FTB's CDN, and
     /// the Minecraft version, loader and loader version it targets. The version must come from
     /// [`Platform::versions`], which names its pack.
@@ -348,6 +369,11 @@ impl Platform<AtLauncher> {
 }
 
 impl Platform<Modrinth> {
+    /// The user or organization with this id, user name or slug, with their projects. `None` when Modrinth has none.
+    pub async fn creator(&self, id: &str, kind: CreatorKind) -> Result<Option<CreatorProfile>, PlatformError> {
+        modrinth::creator(&self.http, id, kind).await
+    }
+
     /// The projects a modpack release bundles, with their names and icons, for its contents list. The
     /// release must come from [`Platform::versions`], which carries its dependencies.
     pub async fn bundled(&self, version: &ContentVersion) -> Result<Vec<BundledProject>, PlatformError> {

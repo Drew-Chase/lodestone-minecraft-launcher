@@ -174,6 +174,9 @@ fn a_licence_without_a_name_shows_its_id() {
 #[test]
 fn the_owner_of_a_team_comes_first_and_the_rest_keep_their_order() {
     let creator = |name: &str, role: &str| Creator {
+        id: None,
+        kind: CreatorKind::User,
+        handle: None,
         name: name.to_string(),
         role: Some(role.to_string()),
         avatar_url: None,

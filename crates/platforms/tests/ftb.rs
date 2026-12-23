@@ -67,6 +67,11 @@ fn the_pack_payload_maps_onto_details() {
     assert_eq!(details.description.as_deref(), Some("A long description"));
     assert_eq!(details.downloads, 123456);
     assert_eq!(details.icon_url.as_deref(), Some("https://cdn.feed-the-beast.com/packs/128/art.png"));
+    assert!(
+        details
+            .web_url
+            .is_some_and(|url| url.starts_with("https://www.feed-the-beast.com/modpacks/"))
+    );
 }
 
 #[test]
@@ -251,4 +256,16 @@ fn a_file_ftb_gives_no_address_for_keeps_its_curseforge_ids() {
         (None, None),
         "an empty hash and a zero size are not checked"
     );
+}
+
+#[test]
+fn a_creator_is_found_by_the_packs_that_credit_them() {
+    let pack = |id: i64, author: &str| -> SearchResult {
+        let json = serde_json::json!({ "id": id, "name": format!("Pack {id}"), "authors": [{ "id": 3, "name": author, "type": "team" }] });
+        serde_json::from_value::<FtbPack>(json).expect("the pack reads").into_search_result()
+    };
+    let profile = profile_of("ftb team", vec![pack(1, "FTB Team"), pack(2, "Someone"), pack(3, "FTB Team")]).expect("credited");
+    assert_eq!(profile.name, "FTB Team");
+    assert_eq!(profile.projects.iter().map(|pack| pack.id.as_str()).collect::<Vec<_>>(), ["1", "3"]);
+    assert!(profile_of("Nobody", vec![pack(1, "FTB Team")]).is_none());
 }

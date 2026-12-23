@@ -19,11 +19,15 @@ use crate::PlatformKind;
 use crate::error::PlatformError;
 use crate::http::{download_files, file_target, get_json, with_query};
 use crate::meta::{
-    BundledProject, CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, DependencyKind, DescriptionFormat,
-    Facet, Facets, GalleryImage, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort, Side, VersionDependency, banner_from,
-    display_name,
+    BundledProject, CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, CreatorKind, DependencyKind,
+    DescriptionFormat, Facet, Facets, GalleryImage, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort, Side,
+    VersionDependency, banner_from, display_name,
 };
 use crate::sealed;
+
+mod creator;
+
+pub(crate) use creator::creator;
 
 /// Marker for Modrinth (https://modrinth.com).
 pub struct Modrinth;
@@ -254,8 +258,11 @@ fn owner_first(mut creators: Vec<Creator>) -> Vec<Creator> {
     creators
 }
 
-fn creator(member: TeamMember) -> Creator {
+fn member_of(member: TeamMember) -> Creator {
     Creator {
+        id: Some(member.user.id),
+        kind: CreatorKind::User,
+        handle: Some(member.user.username.clone()),
         name: member.user.name.filter(|name| !name.trim().is_empty()).unwrap_or(member.user.username),
         role: Some(member.role).filter(|role| !role.is_empty()),
         avatar_url: member.user.avatar_url.map(|url| url.to_string()),
@@ -265,7 +272,7 @@ fn creator(member: TeamMember) -> Creator {
 /// The accepted members of a project's team. A team that cannot be read has none, and the project still loads.
 async fn team_creators(team: &str) -> Vec<Creator> {
     match API.team_list_members(team).await {
-        Ok(members) => owner_first(members.into_iter().filter(|member| member.accepted).map(creator).collect()),
+        Ok(members) => owner_first(members.into_iter().filter(|member| member.accepted).map(member_of).collect()),
         Err(error) => {
             tracing::warn!("reading the team of a Modrinth project failed: {error}");
             Vec::new()
@@ -515,10 +522,18 @@ impl PlatformKind for Modrinth {
         })
     }
 
-    async fn details(_http: &reqwest::Client, _credential: Option<&str>, id: &str, content: ContentType) -> Result<ContentDetails, PlatformError> {
+    async fn details(http: &reqwest::Client, _credential: Option<&str>, id: &str, content: ContentType) -> Result<ContentDetails, PlatformError> {
         let url = web_url(id);
         let project = API.project_get(id).await.map_err(|source| ferinth_error(&url, source))?;
-        let creators = team_creators(&project.team).await;
+        // An organization's project shows the organization first, as Modrinth's own page does.
+        let owner = async {
+            match project.organization.is_some() {
+                true => creator::owner(http, &project.id).await,
+                false => None,
+            }
+        };
+        let (owner, team) = tokio::join!(owner, team_creators(&project.team));
+        let creators: Vec<Creator> = owner.into_iter().chain(team).collect();
         let author = creators.first().map(|creator| creator.name.clone());
         Ok(ContentDetails {
             id: project.id,
