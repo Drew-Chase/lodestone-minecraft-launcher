@@ -1,5 +1,7 @@
 package com.lodestonelauncher.agent;
 
+import com.lodestonelauncher.agent.stasis.Stasis;
+
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -16,9 +18,22 @@ public final class Boot {
     private Boot() {
     }
 
-    public static void start(Instrumentation instrumentation, String args) throws Exception {
+    public static void start(Instrumentation instrumentation, String args, String agentVersion) throws Exception {
         Config config = Config.read(args);
         Attribution.init(config.roots);
+        if (config.stasisDir != null) {
+            // Stasis needs no module edges: its hooks are called from the game's own classes, not from the JDK's.
+            // A failure here must not stop the activity recorder, so it is reported and passed over.
+            try {
+                Stasis.start(instrumentation, config.stasisDir, config.stasisMode, config.stasisInputs,
+                        config.stasisMinecraft, agentVersion == null ? "unknown" : agentVersion);
+            } catch (Throwable failure) {
+                System.err.println("[Lodestone] Stasis did not start: " + failure);
+            }
+        }
+        if (config.output == null) {
+            return;
+        }
         Recorder.start(config);
         Recorder.status("started", System.getProperty("java.version", "") + " " + System.getProperty("java.vendor", ""));
 

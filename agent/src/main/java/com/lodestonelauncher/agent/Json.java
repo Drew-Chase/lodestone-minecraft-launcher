@@ -1,13 +1,13 @@
 package com.lodestonelauncher.agent;
 
 /** The one piece of JSON the agent writes by hand: a quoted, escaped string. */
-final class Json {
+public final class Json {
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
     private Json() {
     }
 
-    static String string(String text) {
+    public static String string(String text) {
         if (text == null) {
             return "null";
         }

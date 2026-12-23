@@ -27,7 +27,10 @@ public final class Agent {
             File jar = new File(Agent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(jar));
             Class<?> boot = Class.forName("com.lodestonelauncher.agent.Boot", true, null);
-            boot.getMethod("start", Instrumentation.class, String.class).invoke(null, instrumentation, args);
+            Package agent = Agent.class.getPackage();
+            String version = agent == null ? null : agent.getImplementationVersion();
+            boot.getMethod("start", Instrumentation.class, String.class, String.class)
+                    .invoke(null, instrumentation, args, version);
         } catch (Throwable failure) {
             // The game must start whatever happens here: the access log is a view, never a gate.
             System.err.println("[Lodestone] The activity agent did not start: " + failure);
