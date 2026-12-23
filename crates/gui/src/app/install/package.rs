@@ -102,6 +102,7 @@ pub(crate) fn payload(manifest: &Manifest, package: Option<&Path>) -> Payload {
         unpacks,
         sources,
         packs,
+        skipped: Vec::new(),
     }
 }
 

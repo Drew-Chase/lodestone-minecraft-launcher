@@ -38,6 +38,7 @@ fn payload(files: Vec<ModpackFile>) -> Payload {
         unpacks: Vec::new(),
         sources: Vec::new(),
         packs: Vec::new(),
+        skipped: Vec::new(),
     }
 }
 

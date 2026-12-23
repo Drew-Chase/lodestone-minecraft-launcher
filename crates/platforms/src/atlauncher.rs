@@ -18,8 +18,9 @@ use crate::error::PlatformError;
 use crate::http::{HYDRATION_CHUNK, get_json};
 use crate::meta::{
     ContentDetails, ContentType, ContentVersion, DescriptionFormat, Facets, Modpack, ModpackArchive, ModpackFile, ProjectInfo, SearchPage,
-    SearchQuery, SearchResult,
+    SearchQuery, SearchResult, SkipReason, SkippedFile,
 };
+use crate::modpack::combined_forge;
 use crate::paths::is_contained;
 use crate::sealed;
 
@@ -119,6 +120,22 @@ struct ConfigsMod {
     extract_to: Option<String>,
     #[serde(default)]
     extract_folder: Option<String>,
+    /// The mod's own version. For the Forge entry of an old pack it is the Forge build.
+    #[serde(default)]
+    version: Option<String>,
+    /// The page the mod can be had from.
+    #[serde(default)]
+    website: Option<String>,
+    /// The mod's CurseForge project and file, when the pack names them. They are numbers, or `null`.
+    #[serde(rename = "curse_id", default)]
+    curse_id: Option<serde_json::Value>,
+    #[serde(rename = "curse_file_id", default)]
+    curse_file_id: Option<serde_json::Value>,
+    /// For a `decomp` mod: the entry of its archive that is kept, and whether that is a `file` or a `folder`.
+    #[serde(default)]
+    decomp_file: Option<String>,
+    #[serde(default)]
+    decomp_type: Option<String>,
 }
 
 /// The config archive of a pack version.
@@ -196,20 +213,56 @@ fn loader_name(kind: &str) -> Option<&'static str> {
     ["fabric", "forge", "neoforge", "quilt"].into_iter().find(|known| *known == kind)
 }
 
-/// The folder a mod of this type goes in, or `None` for a type the launcher does not install.
-fn folder_for(kind: &str) -> Option<&'static str> {
-    match kind {
-        "mods" | "jar" | "dependency" | "depandency" => Some("mods"),
-        "coremods" => Some("coremods"),
-        "resourcepack" | "texturepack" => Some("resourcepacks"),
-        "shaderpack" => Some("shaderpacks"),
-        _ => None,
-    }
+/// What the install does with a mod of a pack, by its type.
+#[derive(Debug, PartialEq, Eq)]
+enum Placement {
+    /// The file is placed in this folder of the instance.
+    File(&'static str),
+    /// The file is an archive, and the entries under `prefix` unpack into `target`.
+    Archive { target: String, prefix: String },
+    /// The file is left out of the instance, and the player is told why.
+    Skipped(SkipReason),
+    /// The file is no part of a client, so nothing is said about it.
+    Ignored,
 }
 
-/// Whether a mod of this type ships as an archive to unpack, rather than a file to place.
-fn is_archive(kind: &str) -> bool {
-    matches!(kind, "extract" | "texturepackextract" | "resourcepackextract")
+/// What the install does with `entry`. The folders are the ones ATLauncher itself installs each type into.
+fn placement(entry: &ConfigsMod) -> Placement {
+    let archive = |target: &str, prefix: String| Placement::Archive {
+        target: target.to_string(),
+        prefix,
+    };
+    let extract_prefix = || extract_prefix(entry.extract_folder.as_deref());
+    match entry.kind.as_str() {
+        "mods" | "dependency" | "depandency" => Placement::File("mods"),
+        "coremods" => Placement::File("coremods"),
+        "ic2lib" => Placement::File("mods/ic2"),
+        "denlib" => Placement::File("mods/denlib"),
+        "flan" => Placement::File("Flan"),
+        "plugins" => Placement::File("plugins"),
+        "resourcepack" => Placement::File("resourcepacks"),
+        "texturepack" => Placement::File("texturepacks"),
+        "shaderpack" => Placement::File("shaderpacks"),
+        "extract" | "texturepackextract" | "resourcepackextract" => {
+            archive(&extract_target(entry.extract_to.as_deref(), &entry.kind), extract_prefix())
+        }
+        // Millenaire ships as an archive of its mod folder, and a world as an archive of its save.
+        "millenaire" => archive("mods", extract_prefix()),
+        "worlds" => archive("saves", extract_prefix()),
+        // A decomp mod is an archive of which one folder is kept, at the same path in the instance.
+        "decomp" => match (
+            entry.decomp_type.as_deref(),
+            entry.decomp_file.as_deref().map(|file| file.trim_matches('/')),
+        ) {
+            (Some("folder"), Some(folder)) if !folder.is_empty() => archive(folder, folder.to_string()),
+            _ => Placement::Skipped(SkipReason::UnknownKind),
+        },
+        // A jar mod is patched into the game's own jar, and a Forge entry is handled before this is asked.
+        "jar" | "forge" => Placement::Skipped(SkipReason::JarMod),
+        // A Bukkit server jar is no part of a client.
+        "mcpc" => Placement::Ignored,
+        _ => Placement::Skipped(SkipReason::UnknownKind),
+    }
 }
 
 /// The folder an archive unpacks into, from ATLauncher's `extractTo` names.
@@ -227,86 +280,155 @@ fn extract_prefix(folder: Option<&str>) -> String {
     folder.unwrap_or_default().trim_matches('/').to_string()
 }
 
-/// The address a mod is downloaded from, by where the pack says it comes from.
-fn download_url(name: &str, download: &str, url: Option<&str>) -> Result<String, PlatformError> {
+/// The address a mod is downloaded from, by where the pack says it comes from. `None` for a mod only a browser can fetch.
+fn download_url(download: &str, url: Option<&str>) -> Option<String> {
     match (download, url) {
-        ("server", Some(path)) => Ok(format!("{CDN_BASE}/{}", path.trim_start_matches('/'))),
-        ("direct", Some(url)) => Ok(url.to_string()),
-        _ => Err(PlatformError::Download {
-            url: name.to_string(),
-            source: format!("{name} must be downloaded by hand from its website").into(),
-        }),
+        ("server", Some(path)) => Some(format!("{CDN_BASE}/{}", path.trim_start_matches('/'))),
+        ("direct", Some(url)) => Some(url.to_string()),
+        _ => None,
     }
 }
 
-/// The installable modpack of a pack version, from its `Configs.json`. A mod the client does not run,
-/// and an optional mod nobody selected, are left out. A mod the launcher cannot place is an error,
-/// because installing without it would leave a broken instance.
+/// A CurseForge id as the pack writes it, a number or text, as text. `None` when the pack gives none.
+fn curse_id(value: Option<&serde_json::Value>) -> Option<String> {
+    match value? {
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        serde_json::Value::String(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
+        _ => None,
+    }
+}
+
+/// The loader version a pack's loader block names. Forge and NeoForge keep it as `rawVersion`, the name the loader lists the
+/// build under, and as `version`, the build alone. Fabric and Quilt keep theirs as `loader`. A Forge block may ask for the
+/// `latest` or the `recommended` build instead of a number, which the install then looks up.
+fn metadata_version(metadata: &serde_json::Value) -> Option<String> {
+    let text = |key: &str| {
+        metadata
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    let flag = |key: &str| metadata.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false);
+    text("rawVersion")
+        .or_else(|| text("version"))
+        .or_else(|| text("loader"))
+        .or_else(|| flag("recommended").then(|| "recommended".to_string()))
+        .or_else(|| flag("latest").then(|| "latest".to_string()))
+}
+
+/// Whether `entry` is Forge itself. Old packs have no loader block and list Forge among their mods instead: as a mod of type
+/// `forge`, or as a jar mod named like Forge's universal jar.
+fn is_forge(entry: &ConfigsMod) -> bool {
+    let file = entry.file.as_deref().unwrap_or_default().to_ascii_lowercase();
+    entry.kind == "forge" || (entry.kind == "jar" && file.contains("forge") && file.contains("universal"))
+}
+
+/// The Forge build a Forge entry names, with the Minecraft version in front: its `version`, or else the build in the name of
+/// its file, `forge-<build>-universal.jar`.
+fn forge_build(entry: &ConfigsMod, minecraft: &str) -> Option<String> {
+    let named = entry.version.as_deref().map(str::trim).filter(|version| !version.is_empty());
+    let from_file = || {
+        let file = entry.file.as_deref()?;
+        file.strip_prefix("forge-")?.strip_suffix("-universal.jar")
+    };
+    named.or_else(from_file).map(|build| combined_forge(minecraft, build))
+}
+
+/// The installable modpack of a pack version, from its `Configs.json`. A mod the client does not run, and an optional mod
+/// nobody selected, are left out. A mod the launcher cannot fetch or place is left out too and listed in `skipped`, so the
+/// pack still installs and the player is told what is missing.
 fn modpack_from(name: String, safe_name: &str, version: &ContentVersion, configs: PackConfigs) -> Result<Modpack, PlatformError> {
-    let loader = match &configs.loader {
+    let mut loader = match &configs.loader {
         Some(loader) => Some(loader_name(&loader.kind).ok_or_else(|| PlatformError::UnsupportedPlatform {
             platform: AtLauncher::NAME,
             action: "installing a pack with this loader",
         })?),
         None => None,
     };
-    let loader_version = configs
+    let mut loader_version = configs
         .loader
         .as_ref()
         .and_then(|loader| loader.metadata.as_ref())
-        .and_then(|metadata| metadata.get("loader"))
-        .and_then(serde_json::Value::as_str)
+        .and_then(metadata_version)
         .map(|version| match loader {
-            // Forge's installer takes `minecraft-forge`, while the other loaders take their own version.
-            Some("forge") => format!("{}-{version}", configs.minecraft),
-            _ => version.to_string(),
+            // Forge's builds are listed with the Minecraft version in front, while the other loaders list their own version.
+            Some("forge") if lookup_word(&version).is_none() => combined_forge(&configs.minecraft, &version),
+            _ => version,
         });
 
     let mut files = Vec::new();
     let mut archives = Vec::new();
+    let mut skipped = Vec::new();
     for entry in configs.mods {
         if !entry.client || (entry.optional && !entry.selected) {
             continue;
         }
-        // The loader's installer provides Forge itself, so a Forge jar in the list is redundant.
-        if entry.kind == "forge" && loader == Some("forge") {
+        // The loader's installer provides Forge itself, so its jar is never placed. A pack with no loader block names its
+        // loader this way.
+        if is_forge(&entry) {
+            if loader.is_none() {
+                loader = Some("forge");
+                loader_version = forge_build(&entry, &configs.minecraft);
+            }
             continue;
         }
-        let url = download_url(&entry.name, &entry.download, entry.url.as_deref())?;
+        let skip = |reason: SkipReason| SkippedFile {
+            name: entry.name.clone(),
+            reason,
+            website: entry.website.clone().filter(|website| !website.trim().is_empty()),
+        };
+        let placement = placement(&entry);
+        let url = download_url(&entry.download, entry.url.as_deref());
         let file = entry
             .file
             .clone()
-            .or_else(|| url.rsplit('/').next().map(str::to_string))
+            .or_else(|| url.as_deref().and_then(|url| url.rsplit('/').next()).map(str::to_string))
             .unwrap_or_else(|| entry.name.clone());
-        if is_archive(&entry.kind) {
-            archives.push(ModpackArchive {
-                name: file,
-                url,
-                sha1: None,
-                size: entry.filesize,
-                target: extract_target(entry.extract_to.as_deref(), &entry.kind),
-                prefix: extract_prefix(entry.extract_folder.as_deref()),
-            });
-            continue;
+        match placement {
+            Placement::Ignored => {}
+            Placement::Skipped(reason) => skipped.push(skip(reason)),
+            Placement::Archive { target, prefix } => match url {
+                Some(url) => archives.push(ModpackArchive {
+                    name: file,
+                    url,
+                    sha1: None,
+                    size: entry.filesize,
+                    target,
+                    prefix,
+                }),
+                None => skipped.push(skip(SkipReason::ByHand)),
+            },
+            Placement::File(folder) => {
+                let path = format!("{folder}/{file}");
+                if !is_contained(&path) {
+                    return Err(PlatformError::UnsafePath { path });
+                }
+                // A mod only a browser can fetch is still fetched when the pack names it on CurseForge: the install asks
+                // CurseForge for its link.
+                let ids = curse_id(entry.curse_id.as_ref()).zip(curse_id(entry.curse_file_id.as_ref()));
+                match (url, ids) {
+                    (Some(url), _) => files.push(ModpackFile {
+                        path,
+                        url,
+                        sha1: None,
+                        size: entry.filesize,
+                        project_id: None,
+                        file_id: None,
+                    }),
+                    (None, Some((project_id, file_id))) => files.push(ModpackFile {
+                        path,
+                        url: String::new(),
+                        sha1: None,
+                        size: None,
+                        project_id: Some(project_id),
+                        file_id: Some(file_id),
+                    }),
+                    (None, None) => skipped.push(skip(SkipReason::ByHand)),
+                }
+            }
         }
-        let Some(folder) = folder_for(&entry.kind) else {
-            return Err(PlatformError::UnsupportedPlatform {
-                platform: AtLauncher::NAME,
-                action: "installing a mod of this type",
-            });
-        };
-        let path = format!("{folder}/{file}");
-        if !is_contained(&path) {
-            return Err(PlatformError::UnsafePath { path });
-        }
-        files.push(ModpackFile {
-            path,
-            url,
-            sha1: None,
-            size: entry.filesize,
-            project_id: None,
-            file_id: None,
-        });
     }
 
     if let Some(configs_archive) = configs.configs.as_ref()
@@ -333,7 +455,13 @@ fn modpack_from(name: String, safe_name: &str, version: &ContentVersion, configs
         client_overrides: None,
         overrides_skip: Vec::new(),
         archives,
+        skipped,
     })
+}
+
+/// `version` when it is one of the words a pack may write in place of a build, which take no Minecraft version in front.
+fn lookup_word(version: &str) -> Option<&str> {
+    matches!(version, "latest" | "recommended").then_some(version)
 }
 
 /// The installable modpack of one pack version: its `Configs.json` from the CDN, turned into the mods
@@ -420,7 +548,10 @@ impl PlatformKind for AtLauncher {
                 minecraft_versions: vec![version.minecraft_version],
                 loaders: Vec::new(),
                 downloads: 0,
-                date: version.published.map(|published| published.to_string()),
+                date: version
+                    .published
+                    .and_then(|published| i64::try_from(published).ok())
+                    .map(crate::time::rfc3339),
                 changelog_url: None,
                 // A pack's files come from `Configs.json`, which `Platform::modpack` reads.
                 files: Vec::new(),

@@ -117,6 +117,7 @@ pub(super) fn parse(raw: &str, archive: &Path) -> Result<Modpack, PlatformError>
         client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
+        skipped: Vec::new(),
     })
 }
 

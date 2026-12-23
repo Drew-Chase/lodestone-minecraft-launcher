@@ -17,6 +17,7 @@ pub(crate) mod mods;
 pub(crate) mod pack;
 pub(crate) mod package;
 pub(crate) mod shipped;
+pub(crate) mod skipped;
 pub(crate) mod update;
 
 use std::collections::HashSet;

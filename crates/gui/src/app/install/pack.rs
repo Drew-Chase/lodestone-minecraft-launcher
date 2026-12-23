@@ -15,7 +15,7 @@ use tracing::warn;
 use super::modpack::{Payload, folder_prefix};
 use super::package::random_scene;
 use super::{IconSource, InstallRequest, new_id};
-use crate::app::discover::{curseforge, resolve_curseforge_files};
+use crate::app::discover::{curseforge, resolve_curseforge_files, resolve_or_skip};
 use crate::app::mod_sources::{curseforge_sources, modrinth_records, pack_file, pack_record, stem};
 use crate::app::pages::discover::{self, Source};
 use crate::app::pages::library::instance::Loader;
@@ -145,6 +145,13 @@ pub(crate) async fn payload_of(modpack: &Modpack, archive: Option<PathBuf>, sour
             payload.sources = records.mods;
             payload.packs = records.packs;
             payload.packs.extend(packs);
+        }
+        // An ATLauncher or FTB pack names the mods it does not host itself by their ids on CurseForge. The ones CurseForge
+        // gives no link for are left out, and the pack still installs.
+        Some(Source::AtLauncher | Source::Ftb) if payload.files.iter().any(|file| file.url.is_empty()) => {
+            let (files, skipped) = resolve_or_skip(std::mem::take(&mut payload.files)).await;
+            payload.files = files;
+            payload.skipped.extend(skipped);
         }
         _ => {}
     }

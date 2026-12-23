@@ -461,10 +461,34 @@ pub struct Modpack {
     pub overrides: Option<String>,
     /// The archive directory laid over the instance after `overrides`, with files only a client gets, when the format has one.
     pub client_overrides: Option<String>,
-    /// Archive entries the overrides leave out, as paths inside the archive.
+    /// Entries the overrides and the archives leave out, as paths inside each archive.
     pub overrides_skip: Vec<String>,
-    /// Archives the pack downloads and unpacks on top of its files.
+    /// Archives the pack downloads and unpacks on top of its files. The entries `overrides_skip` names are left out of them too.
     pub archives: Vec<ModpackArchive>,
+    /// The files the pack names that the launcher cannot place. The pack installs without them, and the player is told which.
+    pub skipped: Vec<SkippedFile>,
+}
+
+/// A file a modpack names that the launcher leaves out of the instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedFile {
+    /// The name the pack gives the file.
+    pub name: String,
+    /// Why it is left out.
+    pub reason: SkipReason,
+    /// Where the player can get it, when the pack says.
+    pub website: Option<String>,
+}
+
+/// Why a modpack's file is left out of the instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// Its author lets it be downloaded only from its own page, in a browser.
+    ByHand,
+    /// It is patched into the game's own jar, which the launcher does not do.
+    JarMod,
+    /// Its kind is one the launcher does not know how to place.
+    UnknownKind,
 }
 
 /// An archive a modpack downloads and unpacks into the instance: a config bundle, or a mod that is

@@ -2,7 +2,8 @@
 //! (the FTB App API).
 //!
 //! Search returns pack ids only, so each page is hydrated with details calls;
-//! version files carry direct CDN urls and install paths.
+//! version files carry direct CDN urls and install paths. A pack lists its
+//! versions oldest first, each with the channel it is published on.
 
 use std::path::{Path, PathBuf};
 
@@ -14,10 +15,14 @@ use tokio::sync::mpsc::Sender;
 use crate::PlatformKind;
 use crate::error::PlatformError;
 use crate::http::{HYDRATION_CHUNK, download_files, get_json};
-use crate::meta::{ContentDetails, ContentType, ContentVersion, DescriptionFormat, Facets, ProjectInfo, SearchPage, SearchQuery, SearchResult};
+use crate::meta::{
+    Channel, ContentDetails, ContentType, ContentVersion, DescriptionFormat, Facets, Modpack, ModpackFile, ProjectInfo, SearchPage, SearchQuery,
+    SearchResult,
+};
 use crate::modpack::combined_forge;
 use crate::paths::is_contained;
 use crate::sealed;
+use crate::time::rfc3339;
 use lodestone_net::download::Target;
 
 /// Marker for FTB (https://feed-the-beast.com).
@@ -41,13 +46,39 @@ struct FtbFile {
     sha1: Option<String>,
     #[serde(default)]
     size: Option<u64>,
+    /// Set on a file only a server runs, which a client's install leaves out.
+    #[serde(default, rename = "serveronly")]
+    server_only: bool,
+    /// The file's project and file on CurseForge, for a mod FTB does not host itself.
+    #[serde(default)]
+    curseforge: Option<FtbCurseForge>,
+}
+
+/// Where a file is on CurseForge. FTB writes the ids as text, and older answers as numbers.
+#[derive(Debug, Deserialize)]
+struct FtbCurseForge {
+    #[serde(default)]
+    project: Option<serde_json::Value>,
+    #[serde(default)]
+    file: Option<serde_json::Value>,
+}
+
+impl FtbCurseForge {
+    /// The project and file ids as text, when both are given.
+    fn ids(&self) -> Option<(String, String)> {
+        let text = |value: &Option<serde_json::Value>| match value.as_ref()? {
+            serde_json::Value::Number(number) => Some(number.to_string()),
+            serde_json::Value::String(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
+            _ => None,
+        };
+        text(&self.project).zip(text(&self.file))
+    }
 }
 
 impl FtbFile {
     /// The file's path in the instance, `directory/name`. Paths are "./kubejs"-style relative to the instance root. A path
-    /// that would leave the instance is an error, and a file with no name or url is skipped.
+    /// that would leave the instance is an error, and a file with no name is skipped.
     fn relative(&self) -> Option<Result<String, PlatformError>> {
-        self.url.as_ref()?;
         let name = self.name.as_deref()?;
         let directory = self.path.as_deref().unwrap_or_default().trim_start_matches("./").trim_matches('/');
         let path = if directory.is_empty() {
@@ -60,6 +91,11 @@ impl FtbFile {
         } else {
             Err(PlatformError::UnsafePath { path })
         })
+    }
+
+    /// The address the file downloads from, when FTB gives one.
+    fn address(&self) -> Option<&str> {
+        self.url.as_deref().map(str::trim).filter(|url| !url.is_empty())
     }
 }
 
@@ -78,6 +114,12 @@ struct FtbTarget {
 struct FtbVersion {
     id: i64,
     name: String,
+    /// The channel the version is published on: `release`, `beta` or `alpha`.
+    #[serde(rename = "type", default)]
+    channel: Option<String>,
+    /// When the version was last changed, in seconds since 1970.
+    #[serde(default)]
+    updated: Option<i64>,
     #[serde(default)]
     targets: Vec<FtbTarget>,
     #[serde(default)]
@@ -186,6 +228,47 @@ fn version_targets(version: &FtbVersion) -> (Vec<String>, Vec<String>) {
     (minecraft_versions, loaders)
 }
 
+/// The channel a version is published on. FTB names one of three, and anything else is left unsaid.
+fn channel_of(version: &FtbVersion) -> Option<Channel> {
+    match version.channel.as_deref()?.to_ascii_lowercase().as_str() {
+        "release" => Some(Channel::Release),
+        "beta" => Some(Channel::Beta),
+        "alpha" => Some(Channel::Alpha),
+        _ => None,
+    }
+}
+
+/// A pack's versions, newest first. FTB lists them oldest first, so the list is turned round, and then put in order of
+/// the time each was last changed where every version gives one.
+fn listed_versions(id: &str, mut versions: Vec<FtbVersion>) -> Vec<ContentVersion> {
+    versions.reverse();
+    if versions.iter().all(|version| version.updated.is_some()) {
+        versions.sort_by_key(|version| std::cmp::Reverse(version.updated));
+    }
+    versions
+        .into_iter()
+        .map(|version| {
+            let (minecraft_versions, loaders) = version_targets(&version);
+            ContentVersion {
+                id: version.id.to_string(),
+                project_id: Some(id.to_string()),
+                name: Some(version.name.clone()),
+                channel: channel_of(&version),
+                date: version.updated.filter(|updated| *updated > 0).map(rfc3339),
+                version_number: version.name,
+                content_type: ContentType::Modpack,
+                minecraft_versions,
+                loaders,
+                downloads: 0,
+                changelog_url: None,
+                files: Vec::new(),
+                changelog: None,
+                dependencies: Vec::new(),
+            }
+        })
+        .collect()
+}
+
 async fn fetch_pack(http: &reqwest::Client, id: &str) -> Result<FtbPack, PlatformError> {
     let url = format!("{BASE}/public/modpack/{id}");
     let response = get_json(http, &url).await?;
@@ -242,29 +325,7 @@ impl PlatformKind for Ftb {
         _content: ContentType,
     ) -> Result<Vec<ContentVersion>, PlatformError> {
         let pack = fetch_pack(http, id).await?;
-        Ok(pack
-            .versions
-            .into_iter()
-            .map(|version| {
-                let (minecraft_versions, loaders) = version_targets(&version);
-                ContentVersion {
-                    id: version.id.to_string(),
-                    project_id: Some(id.to_string()),
-                    name: Some(version.name.clone()),
-                    version_number: version.name,
-                    content_type: ContentType::Modpack,
-                    minecraft_versions,
-                    loaders,
-                    downloads: 0,
-                    date: None,
-                    changelog_url: None,
-                    files: Vec::new(),
-                    changelog: None,
-                    channel: None,
-                    dependencies: Vec::new(),
-                }
-            })
-            .collect())
+        Ok(listed_versions(id, pack.versions))
     }
 
     async fn download(
@@ -287,11 +348,14 @@ impl PlatformKind for Ftb {
 
         let mut files = Vec::with_capacity(version_detail.files.len());
         for file in &version_detail.files {
+            let (Some(url), false) = (file.address(), file.server_only) else {
+                continue;
+            };
             let Some(path) = file.relative() else {
                 continue;
             };
             files.push(Target {
-                url: file.url.clone().unwrap_or_default(),
+                url: url.to_string(),
                 path: into.join(path?),
                 sha1: file.sha1.clone(),
                 size: file.size,
@@ -301,7 +365,7 @@ impl PlatformKind for Ftb {
         download_files(http, files, progress).await
     }
 
-    fn parse_modpack(_archive: &Path) -> Result<crate::meta::Modpack, PlatformError> {
+    fn parse_modpack(_archive: &Path) -> Result<Modpack, PlatformError> {
         Err(PlatformError::UnsupportedPlatform {
             platform: Self::NAME,
             action: "modpack archive parsing",
@@ -309,27 +373,38 @@ impl PlatformKind for Ftb {
     }
 }
 
-/// The loader a version's modloader target names, as `lodestone_loaders` names it.
-fn loader_of(version: &FtbVersion) -> Option<&'static str> {
-    let name = version
+/// The loader a version's modloader target names, as `lodestone_loaders` names it. `None` for a version with no modloader
+/// target, which is vanilla. A loader the launcher does not install is an error, so the pack is never installed as vanilla.
+fn loader_of(version: &FtbVersion) -> Result<Option<&'static str>, PlatformError> {
+    let named = version
         .targets
         .iter()
-        .find(|target| target.target_type.as_deref() == Some("modloader"))?
-        .name
-        .as_deref()?
-        .to_lowercase();
-    ["fabric", "forge", "neoforge", "quilt"].into_iter().find(|known| *known == name)
+        .find(|target| target.target_type.as_deref() == Some("modloader"))
+        .and_then(|target| target.name.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    let name = named.to_lowercase();
+    match ["fabric", "forge", "neoforge", "quilt"].into_iter().find(|known| *known == name) {
+        Some(known) => Ok(Some(known)),
+        None => Err(PlatformError::UnknownLoader {
+            platform: Ftb::NAME,
+            loader: named.to_string(),
+        }),
+    }
 }
 
 /// The loader version a version's modloader target pins. A Forge version takes the Minecraft version in front, as the
 /// loader's own versions name it.
-fn loader_version_of(version: &FtbVersion, minecraft: &str) -> Option<String> {
+fn loader_version_of(version: &FtbVersion, loader: Option<&str>, minecraft: &str) -> Option<String> {
     let pinned = version
         .targets
         .iter()
         .find(|target| target.target_type.as_deref() == Some("modloader"))
         .and_then(|target| target.version.clone())?;
-    Some(match loader_of(version) {
+    Some(match loader {
         Some("forge") => combined_forge(minecraft, &pinned),
         _ => pinned,
     })
@@ -337,7 +412,7 @@ fn loader_version_of(version: &FtbVersion, minecraft: &str) -> Option<String> {
 
 /// The installable modpack of one FTB version: its files at their install paths on FTB's CDN, and the
 /// Minecraft version, loader and loader version it targets. Reached through `Platform::<Ftb>::modpack`.
-pub(crate) async fn modpack(http: &reqwest::Client, version: &ContentVersion) -> Result<crate::meta::Modpack, PlatformError> {
+pub(crate) async fn modpack(http: &reqwest::Client, version: &ContentVersion) -> Result<Modpack, PlatformError> {
     let Some(project_id) = version.project_id.as_deref() else {
         return Err(PlatformError::Download {
             url: format!("{BASE}/public/modpack/"),
@@ -348,34 +423,51 @@ pub(crate) async fn modpack(http: &reqwest::Client, version: &ContentVersion) ->
     let url = format!("{BASE}/public/modpack/{project_id}/{}", version.id);
     let response = get_json(http, &url).await?;
     let detail: FtbVersion = serde_json::from_value(response).map_err(|source| PlatformError::Json { url: url.clone(), source })?;
+    modpack_from(pack.name, version, detail)
+}
+
+/// The installable modpack of a version, from its record. A file only a server runs is left out. A file FTB gives no
+/// address for keeps its CurseForge ids, so the install asks CurseForge for its link, and one with neither is left out.
+fn modpack_from(name: String, version: &ContentVersion, detail: FtbVersion) -> Result<Modpack, PlatformError> {
     let (minecraft_versions, _) = version_targets(&detail);
     let mut files = Vec::with_capacity(detail.files.len());
     for file in &detail.files {
+        if file.server_only {
+            continue;
+        }
         let Some(path) = file.relative() else {
             continue;
         };
-        files.push(crate::meta::ModpackFile {
+        let ids = file.curseforge.as_ref().and_then(FtbCurseForge::ids);
+        let (url, project_id, file_id) = match (file.address(), ids) {
+            (Some(url), _) => (url.to_string(), None, None),
+            (None, Some((project, id))) => (String::new(), Some(project), Some(id)),
+            (None, None) => continue,
+        };
+        files.push(ModpackFile {
             path: path?,
-            url: file.url.clone().unwrap_or_default(),
-            sha1: file.sha1.clone(),
-            size: file.size,
-            project_id: None,
-            file_id: None,
+            url,
+            sha1: file.sha1.clone().filter(|sha1| !sha1.trim().is_empty()),
+            size: file.size.filter(|size| *size > 0),
+            project_id,
+            file_id,
         });
     }
     let minecraft = minecraft_versions.into_iter().next().unwrap_or_default();
-    let loader_version = loader_version_of(&detail, &minecraft);
-    Ok(crate::meta::Modpack {
-        name: pack.name,
+    let loader = loader_of(&detail)?;
+    let loader_version = loader_version_of(&detail, loader, &minecraft);
+    Ok(Modpack {
+        name,
         version: Some(version.version_number.clone()),
         minecraft,
-        loader: loader_of(&detail),
+        loader,
         loader_version,
         files,
         overrides: None,
         client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
+        skipped: Vec::new(),
     })
 }
 

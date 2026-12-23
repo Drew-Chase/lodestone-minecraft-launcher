@@ -28,6 +28,15 @@ pub enum PlatformError {
         status: u16,
     },
 
+    /// A pack names a loader the launcher does not install.
+    #[error("{platform} names the loader {loader} for this pack, which is not one that can be installed")]
+    UnknownLoader {
+        /// The platform the pack is on.
+        platform: &'static str,
+        /// The loader as the pack names it.
+        loader: String,
+    },
+
     /// A platform API response could not be deserialized.
     #[error("failed to parse the response from {url}: {source}")]
     Json {

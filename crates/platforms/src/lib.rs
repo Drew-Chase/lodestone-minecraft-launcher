@@ -69,7 +69,9 @@ mod modpack;
 pub use modpack::combined_forge;
 mod modrinth;
 pub mod paths;
+mod solder;
 mod technic;
+mod time;
 
 pub use atlauncher::AtLauncher;
 pub use curseforge::{CurseForge, FingerprintMatch};
@@ -78,7 +80,7 @@ pub use ftb::Ftb;
 pub use meta::{
     BundledProject, CategoryGroup, Channel, ContentDetails, ContentFile, ContentType, ContentVersion, Creator, DependencyKind, DescriptionFormat,
     Facet, Facets, GalleryImage, Modpack, ModpackArchive, ModpackFile, ProjectInfo, ProjectLinks, SearchPage, SearchQuery, SearchResult, SearchSort,
-    Side, VersionDependency,
+    Side, SkipReason, SkippedFile, VersionDependency,
 };
 pub use modrinth::Modrinth;
 
@@ -329,8 +331,8 @@ impl Platform<CurseForge> {
 }
 
 impl Platform<Technic> {
-    /// The installable modpack of one Solder build: the mods its manifest names, and the Minecraft and
-    /// Forge versions it targets. A zip pack is read from its downloaded zip by `parse_modpack`. The
+    /// The installable modpack of one Solder build: the mods its manifest names, and the Minecraft version and
+    /// loader it targets. The loader is read from the mod that holds it when the build's manifest names none. A zip pack is read from its downloaded zip by `parse_modpack`. The
     /// version must come from [`Platform::versions`], which names its pack.
     pub async fn modpack(&self, version: &ContentVersion) -> Result<Modpack, PlatformError> {
         technic::modpack(&self.http, version).await

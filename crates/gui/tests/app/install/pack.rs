@@ -14,6 +14,7 @@ fn pack(name: &str, loader: Option<&'static str>) -> Modpack {
         client_overrides: None,
         overrides_skip: Vec::new(),
         archives: Vec::new(),
+        skipped: Vec::new(),
     }
 }
 

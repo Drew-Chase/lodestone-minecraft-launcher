@@ -42,6 +42,7 @@ fn request(paths: &LauncherPaths, id: &str) -> UpdateRequest {
             unpacks: Vec::new(),
             sources: Vec::new(),
             packs: Vec::new(),
+            skipped: Vec::new(),
         },
         backup_worlds: false,
         decisions: Decisions::default(),

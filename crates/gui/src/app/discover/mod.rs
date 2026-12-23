@@ -14,8 +14,8 @@ use iced::widget::{Id, operation};
 use sipper::sipper;
 
 use lodestone_platforms::{
-    AtLauncher, BundledProject, ContentDetails, ContentType, ContentVersion, Facets, Ftb, Modpack, ModpackFile, Modrinth, Platform, SearchPage,
-    SearchQuery, Technic,
+    AtLauncher, BundledProject, Channel, ContentDetails, ContentType, ContentVersion, Facets, Ftb, Modrinth, Platform, SearchPage, SearchQuery,
+    Technic,
 };
 use tracing::warn;
 
@@ -25,7 +25,7 @@ use super::components::alert::{Alert, Choice};
 use super::downloads::{JobState, ModJob};
 use super::install::InstallRequest;
 use super::install::mods::{VersionConflict, add_to_instance};
-use super::install::pack::{self, Page};
+use super::install::skipped;
 use super::lang;
 use super::mod_actions::replace_jar;
 use super::pages::discover::{
@@ -33,19 +33,19 @@ use super::pages::discover::{
     Search, Source, WorldChoice,
 };
 use super::pages::instance::Tab;
-use super::paths::LauncherPaths;
 use super::preferences::Preferences;
 use super::shared_library::{self, AddedContent, ModSource, SharedRecord};
 
+mod packs;
 mod pictures;
 mod place;
+
+pub(crate) use packs::{pack_of_release, prepare_modpack, resolve_curseforge_files, resolve_or_skip};
 
 /// How long the page waits after the last keystroke before it searches.
 const DEBOUNCE: Duration = Duration::from_millis(300);
 /// How long a picture may take to load before the page gives up on it.
 const ICON_TIMEOUT: Duration = Duration::from_secs(30);
-/// How many CurseForge file links are resolved at once when a modpack installs.
-const RESOLVE_AT_ONCE: usize = 8;
 
 /// The CurseForge key this build was made with, from `LODESTONE_CURSEFORGE_KEY`
 /// when it was compiled. Without one, CurseForge cannot be searched.
@@ -159,15 +159,20 @@ pub(super) async fn download_version(source: Source, version: &ContentVersion, i
     }
 }
 
-/// The newest version that supports any of the Minecraft versions the filters ask for, or the newest of all when they
-/// ask for none. Platforms list their versions newest first.
+/// The version an action takes when the user picked none: the newest stable release that supports any of the Minecraft
+/// versions the filters ask for, or any version at all when they ask for none. A project with no stable release among those
+/// gives its newest version of any channel, and so does a platform that names no channels. Platforms list their versions
+/// newest first.
 fn pick_version(versions: Vec<ContentVersion>, game_versions: &[String]) -> Option<ContentVersion> {
-    if game_versions.is_empty() {
-        return versions.into_iter().next();
+    let fits = |version: &ContentVersion| game_versions.is_empty() || version.minecraft_versions.iter().any(|known| game_versions.contains(known));
+    let mut newest = None;
+    for version in versions.into_iter().filter(fits) {
+        if version.channel == Some(Channel::Release) {
+            return Some(version);
+        }
+        newest.get_or_insert(version);
     }
-    versions
-        .into_iter()
-        .find(|version| version.minecraft_versions.iter().any(|known| game_versions.contains(known)))
+    newest
 }
 
 /// The folder one download is written into, named for its platform, project and version.
@@ -191,150 +196,6 @@ async fn download_project(project: Project, shared: PathBuf) -> Result<SharedRec
         path: folder,
         size: (!sizes.is_empty()).then(|| sizes.iter().sum()),
     })
-}
-
-/// Reads a modpack, downloading its archive into the shared folder when it has one, and returns the install that makes its instance,
-/// with the archive's size (zero when it has no archive).
-pub(crate) async fn prepare_modpack(project: Project, paths: LauncherPaths, taken: Vec<String>) -> Result<(InstallRequest, u64), String> {
-    let versions = versions_of(project.source, project.content, &project.project_id).await?;
-    let version = chosen_release(versions, &project).ok_or_else(|| lang::t("discover.no_version").to_string())?;
-    let folder = download_folder(&project, &version);
-    let shared = shared_library::folder(&paths, ContentType::Modpack).join(&folder);
-    let (modpack, archive) = pack_of_release(project.source, &project.name, &version, &shared).await?;
-    // The archive's size is what an import from the page lists, so it is read before the archive is taken.
-    let bytes = archive
-        .as_deref()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .map_or(0, |meta| meta.len());
-    let source = Some(project.source);
-    let page = Page {
-        source: project.source,
-        project_id: project.project_id,
-        url: project.web_url,
-        icon_url: project.icon_url,
-    };
-    let release = pack::Release {
-        id: version.id.clone(),
-        number: version.version_number.clone(),
-    };
-    let request = pack::request(&paths, &taken, modpack, archive, source, Some(page), Some(release)).await?;
-    Ok((request, bytes))
-}
-
-/// The modpack a release of a platform project is, read the way its platform gives it, with the archive it came in when it has
-/// one. `shared` is the release's folder in the shared downloads, where its archive is kept. `name` is the project's name, which
-/// a zip pack takes for its own.
-pub(crate) async fn pack_of_release(
-    source: Source,
-    name: &str,
-    version: &ContentVersion,
-    shared: &Path,
-) -> Result<(Modpack, Option<PathBuf>), String> {
-    match source {
-        Source::Modrinth => {
-            let archive = pack_archive(download_version(source, version, shared).await?)?;
-            let modpack = MODRINTH.parse_modpack(&archive).map_err(|error| error.to_string())?;
-            Ok((modpack, Some(archive)))
-        }
-        Source::CurseForge => {
-            let archive = pack_archive(download_version(source, version, shared).await?)?;
-            let modpack = curseforge()?.parse_modpack(&archive).map_err(|error| error.to_string())?;
-            Ok((modpack, Some(archive)))
-        }
-        Source::Ftb => {
-            let modpack = FTB.modpack(version).await.map_err(|error| error.to_string())?;
-            write_manifest(shared, &modpack)?;
-            Ok((modpack, None))
-        }
-        Source::AtLauncher => {
-            let modpack = ATLAUNCHER.modpack(version).await.map_err(|error| error.to_string())?;
-            Ok((modpack, None))
-        }
-        // A Solder build names its mods on its server, so nothing is downloaded before the install.
-        Source::Technic if version.files.is_empty() => {
-            let modpack = TECHNIC.modpack(version).await.map_err(|error| error.to_string())?;
-            Ok((modpack, None))
-        }
-        // A zip pack names its zip as its only file. The zip is read for its loader, then unpacked. Its file
-        // name is the version's, and it names no Minecraft version unless it is a Forge pack, so the
-        // project's name and the version's Minecraft version stand in for them.
-        Source::Technic => {
-            let archive = pack_archive(download_version(source, version, shared).await?)?;
-            let mut modpack = TECHNIC.parse_modpack(&archive).map_err(|error| error.to_string())?;
-            modpack.name = name.to_string();
-            if modpack.minecraft.is_empty() {
-                modpack.minecraft = version.minecraft_versions.first().cloned().unwrap_or_default();
-            }
-            Ok((modpack, Some(archive)))
-        }
-    }
-}
-
-/// The archive a modpack downloaded as: its first `.mrpack` or `.zip`, or the first file.
-fn pack_archive(files: Vec<PathBuf>) -> Result<PathBuf, String> {
-    let is_archive = |path: &PathBuf| matches!(path.extension().and_then(|ext| ext.to_str()), Some("mrpack" | "zip"));
-    files
-        .iter()
-        .find(|path| is_archive(path))
-        .or_else(|| files.first())
-        .cloned()
-        .ok_or_else(|| lang::t("discover.no_version").to_string())
-}
-
-/// Keeps an FTB modpack's file list in its shared folder, since FTB packs are not one archive.
-fn write_manifest(dir: &Path, modpack: &Modpack) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-    let files: Vec<serde_json::Value> = modpack
-        .files
-        .iter()
-        .map(|file| serde_json::json!({ "path": file.path, "url": file.url, "sha1": file.sha1, "size": file.size }))
-        .collect();
-    let manifest = serde_json::json!({
-        "name": modpack.name,
-        "minecraft": modpack.minecraft,
-        "loader": modpack.loader,
-        "loader_version": modpack.loader_version,
-        "files": files,
-    });
-    let bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
-    lodestone_fs::write_atomic(&dir.join("modpack.json"), &bytes).map_err(|error| error.to_string())
-}
-
-/// Resolves the CurseForge files of a modpack to their download urls, a few at a time.
-pub(crate) async fn resolve_curseforge_files(files: Vec<ModpackFile>) -> Result<Vec<ModpackFile>, String> {
-    let mut resolved = Vec::with_capacity(files.len());
-    let mut remaining = files.into_iter();
-    loop {
-        let batch: Vec<ModpackFile> = remaining.by_ref().take(RESOLVE_AT_ONCE).collect();
-        if batch.is_empty() {
-            break;
-        }
-        let mut calls = tokio::task::JoinSet::new();
-        for file in batch {
-            calls.spawn(resolve_one(file));
-        }
-        while let Some(joined) = calls.join_next().await {
-            resolved.push(joined.map_err(|error| error.to_string())??);
-        }
-    }
-    Ok(resolved)
-}
-
-/// The file with its download url, its name in `mods/` and its hash filled in, asked of CurseForge when the modpack
-/// named only ids. The manifest gives no path, so the jar's own name places it.
-async fn resolve_one(mut file: ModpackFile) -> Result<ModpackFile, String> {
-    if !file.url.is_empty() {
-        return Ok(file);
-    }
-    let (Some(project), Some(id)) = (file.project_id.as_deref(), file.file_id.as_deref()) else {
-        return Err(lang::t_with("discover.install.no_url", &[("file", file.path.as_str())]).to_string());
-    };
-    let jar = curseforge()?.file(project, id).await.map_err(|error| error.to_string())?;
-    file.path = format!("mods/{}", jar.name);
-    file.url = jar.url;
-    file.sha1 = jar.sha1;
-    file.size = jar.size;
-    Ok(file)
 }
 
 /// The task for one search: the answer comes back tagged with the search's generation and offset.
@@ -610,10 +471,19 @@ impl LodestoneLauncher {
 
     /// Queues a prepared install with the downloads, which start it as a slot frees up.
     pub(crate) fn queue_install(&mut self, request: InstallRequest) -> Task<LodestoneAppMessage> {
+        // A pack that names files the launcher cannot add still installs, and the player is told which are missing.
+        let notice = request
+            .modpack
+            .as_ref()
+            .and_then(|payload| skipped::notice(&request.name, &payload.skipped));
         self.downloads.enqueue(request);
         self.downloads.set_open(true);
         self.sync_pending();
-        Task::batch([self.start_ready_downloads(), self.refresh_totals()])
+        let told = match notice {
+            Some(notice) => self.alerts.show(Alert::info(notice)).discard(),
+            None => Task::none(),
+        };
+        Task::batch([self.start_ready_downloads(), self.refresh_totals(), told])
     }
 
     /// Saves a shared download, so the page still lists it after a restart.
@@ -760,3 +630,7 @@ impl LodestoneLauncher {
         .discard()
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/app/discover/mod.rs"]
+mod tests;

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lodestone_export::format::lodestone;
-use lodestone_platforms::{Modpack, ModpackFile};
+use lodestone_platforms::{Modpack, ModpackFile, SkippedFile};
 use sipper::Sender as ProgressSender;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -37,6 +37,8 @@ pub struct Payload {
     /// The platform project and release of each pack the pack places in its resource or shader folder, recorded as the
     /// instance's content once it is installed. The records name no instance until then.
     pub packs: Vec<AddedContent>,
+    /// The files the pack names that the install leaves out, which the player is told about when the install is queued.
+    pub skipped: Vec<SkippedFile>,
 }
 
 /// An archive the install lays into the instance. The entries under `folder` go to `target`, except
@@ -85,7 +87,7 @@ impl Payload {
                 },
                 folder: archive.prefix.clone(),
                 target: archive.target.clone(),
-                skip: Vec::new(),
+                skip: modpack.overrides_skip.clone(),
             })
             .collect();
         if let Some(path) = pack_file {
@@ -106,6 +108,7 @@ impl Payload {
             unpacks,
             sources: Vec::new(),
             packs: Vec::new(),
+            skipped: modpack.skipped.clone(),
         }
     }
 }

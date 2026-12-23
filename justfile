@@ -51,6 +51,13 @@ profile:
 forge-matrix:
     cargo test -p lodestone_loaders --test forge_install -- --ignored --nocapture
 
+# Reads the most popular packs of Technic, ATLauncher and FTB the way an install from Discover does, up to where the downloads
+# would start, and looks up the loader build each names. Nothing is installed. Narrow it with LODESTONE_PACK_SOURCES=ftb,technic
+# and LODESTONE_PACK_LIMIT=5 (default 12 a platform); LODESTONE_PACK_ZIPS=1 also downloads Technic's zip packs to read them.
+# The table is written to target/tmp/pack-matrix/report.md.
+pack-matrix:
+    cargo test -p lodestone_launcher pack_matrix -- --ignored --nocapture
+
 # Builds this machine's release files into dist/, named and zipped as .github/workflows/release.yml names them.
 package: agent
     @just _package

@@ -340,6 +340,7 @@ fn request(paths: &LauncherPaths, meta: &Meta, directory_name: String) -> Instal
             }],
             sources: Vec::new(),
             packs: Vec::new(),
+            skipped: Vec::new(),
         }),
         settings: Default::default(),
         locked: false,
