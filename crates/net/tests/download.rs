@@ -31,6 +31,27 @@ async fn serve(status: &'static str, body: &'static [u8]) -> String {
     format!("http://{address}/file")
 }
 
+/// An HTTP server that answers its first `failures` requests with `status` and every later one with `body`. Returns its
+/// address and the count of requests it has answered.
+async fn serve_after(failures: usize, status: &'static str, body: &'static [u8]) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = std::sync::Arc::clone(&answered);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request).await;
+            let failing = count.fetch_add(1, Ordering::SeqCst) < failures;
+            let (line, sent): (&str, &[u8]) = if failing { (status, b"busy") } else { ("200 OK", body) };
+            let head = format!("HTTP/1.1 {line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", sent.len());
+            let _ = stream.write_all(head.as_bytes()).await;
+            let _ = stream.write_all(sent).await;
+        }
+    });
+    (format!("http://{address}/file"), answered)
+}
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("lodestone-net-download-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -158,4 +179,79 @@ async fn a_wrong_sha256_fails_and_leaves_the_old_file_alone() {
     assert!(error.to_string().contains("SHA-256"), "{error}");
     assert_eq!(std::fs::read(dir.join("a.jar")).unwrap(), b"old");
     assert_eq!(listing(&dir), vec!["a.jar".to_string()]);
+}
+
+#[tokio::test]
+async fn a_busy_server_is_asked_again_and_the_file_lands() {
+    let (url, answered) = serve_after(2, "503 Service Unavailable", BODY).await;
+    let dir = scratch("retry");
+    let target = Target {
+        url,
+        path: dir.join("a.jar"),
+        sha1: Some(BODY_SHA1.to_string()),
+        size: None,
+        sha256: None,
+    };
+    let written = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap();
+    assert_eq!(written, BODY.len() as u64);
+    assert_eq!(answered.load(Ordering::SeqCst), 3, "two busy answers, then the file");
+    assert_eq!(std::fs::read(&target.path).unwrap(), BODY);
+    assert_eq!(listing(&dir), vec!["a.jar".to_string()]);
+}
+
+#[tokio::test]
+async fn a_server_that_stays_busy_fails_after_the_retries() {
+    let (url, answered) = serve_after(usize::MAX, "429 Too Many Requests", BODY).await;
+    let dir = scratch("busy");
+    let target = Target::unchecked(url, dir.join("a.jar"));
+    let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
+    assert!(matches!(error, Error::Status { status: 429, .. }), "{error}");
+    assert_eq!(answered.load(Ordering::SeqCst), 1 + RETRIES as usize);
+    assert!(listing(&dir).is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_file_is_not_asked_for_again() {
+    let (url, answered) = serve_after(usize::MAX, "404 Not Found", BODY).await;
+    let dir = scratch("missing");
+    let target = Target::unchecked(url, dir.join("a.jar"));
+    let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
+    assert!(matches!(error, Error::Status { status: 404, .. }), "{error}");
+    assert_eq!(answered.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_file_that_fails_its_checks_is_not_downloaded_again() {
+    let (url, answered) = serve_after(0, "200 OK", BODY).await;
+    let dir = scratch("unchecked-retry");
+    let target = Target {
+        url,
+        path: dir.join("a.jar"),
+        sha1: Some("0000000000000000000000000000000000000000".to_string()),
+        size: None,
+        sha256: None,
+    };
+    let error = fetch(&reqwest::Client::new(), &target, |_, _| {}).await.unwrap_err();
+    assert!(matches!(error, Error::Sha1 { .. }), "{error}");
+    assert_eq!(answered.load(Ordering::SeqCst), 1, "the same bytes would fail the same check");
+}
+
+#[test]
+fn only_failures_that_may_pass_are_tried_again() {
+    let status = |status: u16| Error::Status {
+        url: "https://example.com/a.jar".to_string(),
+        status,
+    };
+    for busy in [408, 425, 429, 500, 502, 503, 504] {
+        assert!(status(busy).is_transient(), "{busy}");
+    }
+    for final_answer in [400, 401, 403, 404, 410, 451] {
+        assert!(!status(final_answer).is_transient(), "{final_answer}");
+    }
+    let size = Error::Size {
+        url: "https://example.com/a.jar".to_string(),
+        expected: 2,
+        received: 1,
+    };
+    assert!(!size.is_transient());
 }

@@ -3,10 +3,14 @@
 //! The answer must be a success, the bytes stream into a part file beside the target, the SHA-1, the SHA-256 and the size
 //! are checked while they stream, and only a file that passed every check is renamed into place. A failed or abandoned download
 //! removes its part file, so the target is either the old file, the new file, or absent.
+//!
+//! A download that fails for a reason that may pass (the connection, a timeout, a busy server) is tried again, since one
+//! such failure among the thousands of files of a modpack would otherwise end the whole install.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -90,10 +94,53 @@ impl std::error::Error for Error {
     }
 }
 
+/// How many times a download that failed for a passing reason is tried again.
+const RETRIES: u32 = 2;
+/// How long the first retry waits. Each later one waits this much longer.
+const RETRY_WAIT: Duration = Duration::from_millis(400);
+
+impl Error {
+    /// Whether the same download may succeed if it is tried again: the request or the body failed on the way, or the server
+    /// said it was busy. A missing file, a refusal and a file that fails its checks are not.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Error::Request { source, .. } => !source.is_builder() && !source.is_redirect(),
+            Error::Status { status, .. } => matches!(status, 408 | 425 | 429 | 500 | 502 | 503 | 504),
+            _ => false,
+        }
+    }
+}
+
 /// Downloads `target` with `client`, and returns the number of bytes written. `progress` is called after each chunk with
 /// the bytes received so far and the total, when the target or the server names one. Every byte also counts towards
 /// [`crate::bytes_received`].
+///
+/// A download that fails for a passing reason ([`Error::is_transient`]) starts again, up to [`RETRIES`] times. The bytes
+/// `progress` is given never go down: a retry reports again only once it is past what the failed attempt received.
 pub async fn fetch(client: &reqwest::Client, target: &Target, mut progress: impl FnMut(u64, Option<u64>)) -> Result<u64, Error> {
+    let mut reported = 0u64;
+    let mut attempt = 0;
+    loop {
+        let tried = fetch_once(client, target, |received, total| {
+            if received > reported {
+                reported = received;
+                progress(received, total);
+            }
+        })
+        .await;
+        match tried {
+            Err(error) if attempt < RETRIES && error.is_transient() => {
+                attempt += 1;
+                tracing::debug!("retrying a download that failed ({attempt} of {RETRIES}): {error}");
+                tokio::time::sleep(RETRY_WAIT * attempt).await;
+            }
+            done => return done,
+        }
+    }
+}
+
+/// One attempt at downloading `target`.
+async fn fetch_once(client: &reqwest::Client, target: &Target, mut progress: impl FnMut(u64, Option<u64>)) -> Result<u64, Error> {
     let url = target.url.as_str();
     let failed = |source| Error::Request {
         url: url.to_string(),
