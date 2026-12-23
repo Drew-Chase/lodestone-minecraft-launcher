@@ -538,17 +538,18 @@ fn waiting_job(job: &Job, place: Option<usize>) -> Element<'static, Message> {
 
 /// One install that has ended: its name, and whether it is done or why it failed.
 fn ended_job(job: &Job) -> Element<'static, Message> {
-    let (status, ink) = match &job.state {
-        JobState::Failed(error) => (lang::t_with("downloads.failed", &[("error", error.as_str())]), color::pink()),
-        _ => (lang::t("downloads.done").to_owned(), color::text_muted()),
+    let names = column![title(job.name()), subtitle(job)].spacing(2).width(Fill);
+    let status = |text: String, ink| Text::new(text).size(11).font(fonts::Inter::REGULAR).color(ink);
+    let mut items = row![art(job, 36.0)].spacing(10).align_y(alignment::Vertical::Center);
+    items = match &job.state {
+        // A reason can run to several lines, so it wraps beneath the name. Beside the name it took the whole row and
+        // was drawn over it.
+        JobState::Failed(error) => {
+            let reason = lang::t_with("downloads.failed", &[("error", error.as_str())]);
+            items.push(names.push(status(reason, color::pink()).width(Fill)))
+        }
+        _ => items.push(names).push(status(lang::t("downloads.done").to_owned(), color::text_muted())),
     };
-    let mut items = row![
-        art(job, 36.0),
-        column![title(job.name()), subtitle(job)].spacing(2).width(Fill),
-        Text::new(status).size(11).font(fonts::Inter::REGULAR).color(ink),
-    ]
-    .spacing(10)
-    .align_y(alignment::Vertical::Center);
     if matches!(job.kind, JobKind::Export(_)) && job.state == JobState::Done {
         items = items.push(small_button(
             Icon::lucide().folder(),
