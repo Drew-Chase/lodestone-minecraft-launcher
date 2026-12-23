@@ -104,19 +104,20 @@ fn bad_names_on_disk_become_problems() {
     put(&root, "config/CON.txt", b"2");
     put(&root, "config/dot.", b"3");
     put(&root, "config/good.txt", b"4");
-    fs::write(root.join("config").join(OsStr::from_bytes(b"bad\xff.txt")), b"5").expect("writes");
+    // APFS refuses a name that is not UTF-8, so macOS cannot hold such a file to list.
+    let holds_any_bytes = !cfg!(target_os = "macos");
+    if holds_any_bytes {
+        fs::write(root.join("config").join(OsStr::from_bytes(b"bad\xff.txt")), b"5").expect("writes");
+    }
     let listing = list(&root, &AtomicBool::new(false)).expect("lists");
     assert_eq!(paths(&listing), ["config/good.txt"]);
     let reasons: Vec<Reason> = listing.problems.iter().map(|problem| problem.reason).collect();
-    assert_eq!(
-        reasons,
-        [
-            Reason::ReservedName,
-            Reason::ForbiddenCharacter,
-            Reason::NotUtf8,
-            Reason::TrailingDotOrSpace
-        ]
-    );
+    let mut expected = vec![Reason::ReservedName, Reason::ForbiddenCharacter];
+    if holds_any_bytes {
+        expected.push(Reason::NotUtf8);
+    }
+    expected.push(Reason::TrailingDotOrSpace);
+    assert_eq!(reasons, expected);
 }
 
 #[cfg(unix)]
