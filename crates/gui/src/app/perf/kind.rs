@@ -39,6 +39,8 @@ pub fn message_kind(message: &LodestoneAppMessage) -> &'static str {
         M::Downloads(_) => "update.Downloads",
         M::Export(_) => "update.Export",
         M::ServerPack(_) => "update.ServerPack",
+        M::Migrate(_) => "update.Migrate",
+        M::Follow(_) => "update.Follow",
         M::Import(_) => "update.Import",
         M::Portable(_) => "update.Portable",
         M::Updater(_) => "update.Updater",

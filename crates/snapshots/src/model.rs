@@ -113,18 +113,21 @@ pub enum Kind {
     Manual,
     /// Taken before a rollback changed the mods, so that rollback can be undone.
     Rollback,
+    /// Taken before a migration moves the instance to another Minecraft version, and holding every mod.
+    Migration,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 3] = [Kind::UpdateAll, Kind::Manual, Kind::Rollback];
+    pub const ALL: [Kind; 4] = [Kind::UpdateAll, Kind::Manual, Kind::Rollback, Kind::Migration];
 
-    /// The kind's name in a file name: `update-all`, `manual` or `rollback`.
+    /// The kind's name in a file name: `update-all`, `manual`, `rollback` or `migration`.
     pub fn slug(self) -> &'static str {
         match self {
             Kind::UpdateAll => "update-all",
             Kind::Manual => "manual",
             Kind::Rollback => "rollback",
+            Kind::Migration => "migration",
         }
     }
 }

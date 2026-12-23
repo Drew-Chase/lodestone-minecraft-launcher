@@ -96,3 +96,55 @@ fn an_age_reads_in_minutes_hours_and_days() {
     assert_eq!(ago(now - Duration::hours(3), now), lang::t_count("notifications.ago.hours", 3));
     assert_eq!(ago(now - Duration::days(2), now), lang::t_count("notifications.ago.days", 2));
 }
+
+#[test]
+fn a_followed_instance_says_where_it_moved_and_what_was_switched_off() {
+    let moved = |detail: &str| Notification {
+        detail: detail.to_owned(),
+        instance_id: Some("abc".to_owned()),
+        ..item(Kind::GameUpdated)
+    };
+    let both = moved("26.4.1\nOld Mod\nOlder Mod");
+    assert!(title_of(&both).contains("26.4.1"));
+    assert!(body_of(&both).contains("Old Mod, Older Mod"));
+    assert!(!body_of(&moved("26.4.1")).contains("Old Mod"));
+    assert_eq!(
+        actions(&both),
+        vec![("notifications.action.open_instance", Action::Instance("abc".to_owned()))]
+    );
+}
+
+#[test]
+fn a_followed_instance_that_waits_or_fails_opens_the_wizard_on_the_version() {
+    for kind in [Kind::GameUpdateWaiting, Kind::GameUpdateFailed] {
+        let waiting = Notification {
+            detail: "2".to_owned(),
+            instance_id: Some("abc".to_owned()),
+            target: Some("26.4.1".to_owned()),
+            ..item(kind)
+        };
+        assert!(title_of(&waiting).contains("26.4.1"));
+        assert_eq!(
+            actions(&waiting),
+            vec![(
+                "notifications.action.review_mods",
+                Action::Migrate {
+                    instance: "abc".to_owned(),
+                    version: "26.4.1".to_owned(),
+                },
+            )]
+        );
+    }
+}
+
+#[test]
+fn a_wait_names_the_mods_or_else_the_loader() {
+    let waiting = |count: &str| {
+        body_of(&Notification {
+            detail: count.to_owned(),
+            ..item(Kind::GameUpdateWaiting)
+        })
+    };
+    assert_eq!(waiting("0"), lang::t("notifications.game_update.waiting.loader"));
+    assert!(waiting("3").starts_with("3 mods"));
+}

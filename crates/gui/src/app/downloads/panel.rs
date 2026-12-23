@@ -17,9 +17,9 @@ use crate::app::export::format_label;
 use crate::app::export::job::ExportJob;
 use crate::app::install::InstallRequest;
 use crate::app::install::download::Transfer;
-use crate::app::install::update::UpdateRequest;
 use crate::app::lang;
 use crate::app::pages::instance::format::format_bytes;
+use crate::app::pages::library::instance::Instance;
 use crate::app::theme::{color, fonts, utility};
 
 /// The popover's width.
@@ -261,13 +261,14 @@ fn running_row(job: &Job) -> Element<'static, Message> {
         JobKind::Mod(mod_job) => running_mod(job, mod_job),
         JobKind::Export(export) => running_export(job, export),
         JobKind::Reinstall(reinstall) => running_reinstall(job, reinstall),
-        JobKind::PackUpdate(update) => running_update(job, update),
+        JobKind::PackUpdate(update) => running_update(job, &update.instance, &update.release.number),
+        JobKind::Migration(migration) => running_update(job, &migration.instance, &migration.target.minecraft_version),
     }
 }
 
-/// One running in-place update: the instance's name and art, the stage and the share of its files, and a cancel button. It has no
+/// One running in-place update or migration, onto the version `target`: the instance's name and art, the stage and the share of its files, and a cancel button. It has no
 /// pause button, since an instance cannot be left half-written.
-fn running_update(job: &Job, update: &UpdateRequest) -> Element<'static, Message> {
+fn running_update(job: &Job, instance: &Instance, target: &str) -> Element<'static, Message> {
     let progress = job.progress.as_ref();
     let fraction = progress.and_then(|progress| progress.fraction);
     let stage = progress.map_or_else(|| lang::t("downloads.starting").to_owned(), |progress| progress.stage.label().to_owned());
@@ -276,7 +277,7 @@ fn running_update(job: &Job, update: &UpdateRequest) -> Element<'static, Message
         column![
             row![
                 art(job, 40.0),
-                column![title(&update.instance.name), mono_line(format!("{} · {}", update.release.number, stage))]
+                column![title(&instance.name), mono_line(format!("{target} · {stage}"))]
                     .spacing(2)
                     .width(Fill),
                 small_button(
@@ -460,6 +461,7 @@ fn art(job: &Job, size: f32) -> Element<'static, Message> {
         JobKind::Export(_) => export_mark(size),
         JobKind::Reinstall(_) => glyph_mark(Icon::lucide().refresh_cw(), size),
         JobKind::PackUpdate(update) => instance_icon::icon(&update.instance.icon, size),
+        JobKind::Migration(migration) => instance_icon::icon(&migration.instance.icon, size),
     }
 }
 
@@ -620,6 +622,7 @@ fn subtitle(job: &Job) -> Text<'static> {
         JobKind::Export(export) => mono_line(format_label(export.format).to_owned()),
         JobKind::Reinstall(reinstall) => mono_line(reinstall.mc_version.clone()),
         JobKind::PackUpdate(update) => mono_line(format!("{} · {}", update.release.number, update.mc_version)),
+        JobKind::Migration(migration) => mono_line(format!("{} → {}", migration.instance.mc_version, migration.target.minecraft_version)),
     }
 }
 

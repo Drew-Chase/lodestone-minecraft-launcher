@@ -23,6 +23,7 @@ pub mod friends;
 pub mod instance;
 pub mod library;
 pub mod login;
+pub mod migrate;
 pub mod news;
 pub mod resource;
 pub mod server_pack;
@@ -64,6 +65,8 @@ pub enum Page {
     Creator(u64),
     /// The server pack wizard, opened from an instance's menu. Its state lives in the root, as the instance page's does.
     ServerPack,
+    /// The migration wizard, opened from an instance's settings. Its state lives in the root, as the instance page's does.
+    Migrate,
     /// Every saved world across every instance.
     Worlds,
     /// The player's skin and cape, the skins to choose from, and the capes the player owns.
@@ -94,6 +97,7 @@ impl Page {
             Page::Creator(_) => "Creator",
             Page::Settings => "Settings",
             Page::ServerPack => "Server pack",
+            Page::Migrate => "Migrate",
         }
     }
 }

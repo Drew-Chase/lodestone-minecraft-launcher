@@ -6,6 +6,7 @@ pub mod activity;
 mod added_content;
 mod cache;
 mod cloud_links;
+mod migrate;
 mod mod_checks;
 mod modgrade;
 mod notifications;

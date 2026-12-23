@@ -112,6 +112,8 @@ pub enum Action {
     Mods(String),
     /// Opens the instance's Versions tab, where its modpack can be moved onto the newer release.
     Versions(String),
+    /// Opens the migration wizard on the instance, for the Minecraft version.
+    Migrate { instance: String, version: String },
     /// Opens a file in the app its type belongs to.
     OpenFile(PathBuf),
     /// Opens the folder a file is in.
@@ -146,6 +148,52 @@ pub(super) fn pack_updated(job: u64, instance: &Instance, version: &str) -> Draf
         detail: version.to_owned(),
         instance_id: Some(instance.id.clone()),
         target: None,
+        created_at: now,
+    }
+}
+
+/// The draft of an instance moved onto another Minecraft version. Its detail is the version, then the name of each mod switched off, a
+/// line each.
+pub(super) fn game_updated(job: u64, instance: &Instance, disabled: &[String]) -> Draft {
+    let now = Local::now();
+    let lines: Vec<&str> = std::iter::once(instance.mc_version.as_str())
+        .chain(disabled.iter().map(String::as_str))
+        .collect();
+    Draft {
+        key: event_key(&format!("game-update:{job}"), now),
+        kind: Kind::GameUpdated,
+        subject: instance.name.clone(),
+        detail: lines.join("\n"),
+        instance_id: Some(instance.id.clone()),
+        target: None,
+        created_at: now,
+    }
+}
+
+/// The draft of an instance that follows the latest version and waits, because `count` of its mods are not ready, or its loader has no
+/// build when `count` is zero. The key names the version, so it is raised once for each.
+pub(super) fn game_update_waiting(instance: &Instance, version: &str, count: usize) -> Draft {
+    Draft {
+        key: format!("game-update-waiting:{}:{version}", instance.id),
+        kind: Kind::GameUpdateWaiting,
+        subject: instance.name.clone(),
+        detail: count.to_string(),
+        instance_id: Some(instance.id.clone()),
+        target: Some(version.to_owned()),
+        created_at: Local::now(),
+    }
+}
+
+/// The draft of an instance that follows the latest version and could not move onto it, with the reason.
+pub(super) fn game_update_failed(job: u64, instance: &Instance, version: &str, error: &str) -> Draft {
+    let now = Local::now();
+    Draft {
+        key: event_key(&format!("game-update:{job}"), now),
+        kind: Kind::GameUpdateFailed,
+        subject: instance.name.clone(),
+        detail: error.to_owned(),
+        instance_id: Some(instance.id.clone()),
+        target: Some(version.to_owned()),
         created_at: now,
     }
 }
@@ -198,6 +246,7 @@ pub(super) fn job_name(job: &Job) -> String {
         JobKind::Install(request) => request.name.clone(),
         JobKind::Export(export) => export.name.clone(),
         JobKind::PackUpdate(update) => update.instance.name.clone(),
+        JobKind::Migration(migration) => migration.instance.name.clone(),
         JobKind::Mod(_) | JobKind::Reinstall(_) => String::new(),
     }
 }
@@ -461,6 +510,7 @@ impl LodestoneLauncher {
             Action::Logs(id) => self.open_instance_page(&id, Tab::Logs),
             Action::Instance(id) => self.open_instance_page(&id, Tab::Content),
             Action::Versions(id) => self.open_instance_page(&id, Tab::Versions),
+            Action::Migrate { instance, version } => self.open_migration(&instance, Some(version)),
             Action::Mods(id) => self.open_instance_page(&id, Tab::Content),
             Action::OpenFile(path) => open_path(path),
             Action::ShowFolder(path) => match path.parent() {

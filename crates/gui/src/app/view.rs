@@ -408,6 +408,7 @@ impl LodestoneLauncher {
             Page::Servers => "view.servers",
             Page::Friends => "view.friends",
             Page::ServerPack => "view.server_pack",
+            Page::Migrate => "view.migrate",
         });
         match page {
             Page::Login => self.login.view(None).map(LodestoneAppMessage::Login),
@@ -464,6 +465,15 @@ impl LodestoneLauncher {
             Page::ServerPack => {
                 let clearance = if self.floating_bottom_bar() { CLEARANCE } else { 0.0 };
                 container(self.server_pack.view(self.window_size).map(LodestoneAppMessage::ServerPack))
+                    .padding(Padding::new(0.0).bottom(clearance))
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+            }
+            Page::Migrate => {
+                let clearance = if self.floating_bottom_bar() { CLEARANCE } else { 0.0 };
+                let job = self.migrate.job.and_then(|job| self.downloads.job(job));
+                container(self.migrate.view(self.window_size, job).map(LodestoneAppMessage::Migrate))
                     .padding(Padding::new(0.0).bottom(clearance))
                     .width(Fill)
                     .height(Fill)

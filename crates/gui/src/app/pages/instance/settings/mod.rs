@@ -22,6 +22,7 @@ use crate::app::components::instance_icon;
 use crate::app::components::launch_rows::{self, Axis, EnvEdit, JavaOptions, ResolutionDraft, Shown};
 use crate::app::components::scrollbar;
 use crate::app::components::setting_row::section_header;
+use crate::app::follow::Follow;
 use crate::app::install::catalog::{self, BundledJava, VersionEntry};
 use crate::app::install::java;
 use crate::app::lang;
@@ -136,6 +137,8 @@ pub enum Edit {
     SnapshotLimit(Option<u32>),
     /// A Minecraft version was picked, by id.
     MinecraftVersion(String),
+    /// How the instance follows the latest Minecraft version. `None` stays on its own.
+    Follow(Option<Follow>),
     /// A loader build was picked, by version.
     LoaderBuild(String),
     /// The banner the editor saved.
@@ -207,6 +210,8 @@ pub enum Message {
     ResetSettings,
     /// Queues a reinstall of the game's files. The root queues it.
     Reinstall,
+    /// Opens the migration wizard on the instance.
+    Migrate,
     /// Opens the instance folder. The root opens it.
     RevealFolder,
     /// Deletes the instance after confirmation. The root asks.
@@ -407,7 +412,9 @@ impl State {
                 Task::none()
             }
             // The root applies these. The page never sees them, since the root answers before it.
-            Message::Edit(_) | Message::ResetSettings | Message::Reinstall | Message::RevealFolder | Message::DeleteInstance => Task::none(),
+            Message::Edit(_) | Message::ResetSettings | Message::Reinstall | Message::Migrate | Message::RevealFolder | Message::DeleteInstance => {
+                Task::none()
+            }
         }
     }
 

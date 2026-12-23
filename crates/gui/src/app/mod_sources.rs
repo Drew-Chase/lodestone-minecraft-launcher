@@ -12,10 +12,12 @@ use lodestone_platforms::{ContentType, ContentVersion, ModpackFile};
 use sha1::{Digest, Sha1};
 use tracing::warn;
 
+use crate::app::creators::plain_name;
 use crate::app::database::Database;
 use crate::app::discover::{MODRINTH, curseforge};
 use crate::app::install::mods::fitting;
 use crate::app::pages::discover::Source;
+use crate::app::pages::instance::files::ModFile;
 use crate::app::perf;
 use crate::app::shared_library::{self, AddedContent, JarHash, ModSource};
 
@@ -33,6 +35,19 @@ pub(crate) fn mod_jar_name(path: &str) -> Option<&str> {
 /// A jar's name without its extension: the name a record shows when the platform's is not known.
 pub(crate) fn stem(file_name: &str) -> String {
     file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem).to_string()
+}
+
+/// Whether `file` is the project called `name`: the jar or its record goes by that name, or the jar declares the project's slug as its
+/// id. The two platforms give one mod different project ids, so a CurseForge mod that requires Fabric API names a project that a copy
+/// from Modrinth is not linked to.
+pub(crate) fn is_project(file: &ModFile, record: Option<&ModSource>, name: &str, slug: Option<&str>) -> bool {
+    let plain = plain_name(name);
+    let named = [Some(file.name.as_str()), record.map(|record| record.name.as_str())]
+        .into_iter()
+        .flatten()
+        .any(|own| plain_name(own) == plain);
+    let declared = file.id.as_deref().zip(slug).is_some_and(|(id, slug)| id.eq_ignore_ascii_case(slug));
+    declared || (named && !plain.is_empty())
 }
 
 /// The records a Modrinth modpack's files give. Its mods are recorded against the instance's `mods/` folder, and its packs
@@ -283,7 +298,7 @@ pub async fn check_mods(db: Database, context: CheckContext, unknown: Vec<String
 /// The SHA-1 of each jar named that the folder holds, with the hashes computed fresh, which the cache keeps. The hash
 /// of a jar whose size and modification time match its cached hash is reused, and the rest are read. Runs on the
 /// blocking pool, since reading a jar takes time.
-async fn hash_in_background(
+pub(crate) async fn hash_in_background(
     mods_dir: PathBuf,
     names: Vec<String>,
     cached: HashMap<String, JarHash>,

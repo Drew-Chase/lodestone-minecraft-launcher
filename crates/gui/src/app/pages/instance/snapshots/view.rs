@@ -50,6 +50,7 @@ fn kind_label(kind: Kind) -> &'static str {
         Kind::UpdateAll => lang::t("snapshots.kind.update_all"),
         Kind::Manual => lang::t("snapshots.kind.manual"),
         Kind::Rollback => lang::t("snapshots.kind.rollback"),
+        Kind::Migration => lang::t("snapshots.kind.migration"),
     }
 }
 

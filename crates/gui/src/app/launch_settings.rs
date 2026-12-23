@@ -9,6 +9,7 @@
 use lodestone_snapshots::model::{LIMIT_DEFAULT, clamp_limit};
 use serde::{Deserialize, Serialize};
 
+use crate::app::follow::Follow;
 use crate::app::storage::AccountRef;
 
 /// The heap a game gets when nothing says otherwise, in megabytes.
@@ -204,6 +205,8 @@ pub struct InstanceSettings {
     /// The account every launch of the instance plays as, whatever account is selected. `None` plays as the selected
     /// account. Not inherited, and kept by a reset.
     pub account: Option<AccountRef>,
+    /// How the instance follows the latest Minecraft version. `None` stays on its own. Not inherited, and kept by a reset.
+    pub follow: Option<Follow>,
 }
 
 impl InstanceSettings {
@@ -264,6 +267,7 @@ impl InstanceSettings {
             snapshot_limit: self.snapshot_limit,
             mod_updates_disabled: self.mod_updates_disabled,
             account: self.account.clone(),
+            follow: self.follow,
             ..Self::default()
         };
     }

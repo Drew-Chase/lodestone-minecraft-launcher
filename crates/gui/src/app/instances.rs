@@ -362,6 +362,14 @@ pub(crate) struct InstanceSave {
 }
 
 impl LodestoneLauncher {
+    /// Opens the migration wizard on the instance the page shows.
+    pub(super) fn migrate_shown_instance(&mut self) -> Task<LodestoneAppMessage> {
+        match self.instance_page.instance().map(|instance| instance.id.clone()) {
+            Some(id) => self.open_migration(&id, None),
+            None => Task::none(),
+        }
+    }
+
     /// Applies an edit the Settings tab made to the shown instance, and saves the result. A banner or icon is written to
     /// disk first, and the save follows once the file is there.
     pub(super) fn edit_instance(&mut self, edit: Edit) -> Task<LodestoneAppMessage> {
@@ -392,11 +400,29 @@ impl LodestoneLauncher {
             Edit::SnapshotLimit(limit) => instance.settings.snapshot_limit = limit.map(lodestone_snapshots::model::clamp_limit),
             Edit::Account(account) => instance.settings.account = account,
             Edit::Reset => instance.settings.reset(),
+            Edit::Follow(follow) => {
+                instance.settings.follow = follow;
+                let id = instance.id.clone();
+                let save = self.save_instance(instance, None);
+                return Task::batch([save, self.follow_changed(&id)]);
+            }
             Edit::MinecraftVersion(version) => {
+                if version == instance.mc_version {
+                    return Task::none();
+                }
+                // The mods have to move with the version, so the wizard takes over. Without mods the version is only a setting.
+                if instance.loader != Loader::Vanilla && instance.mod_count > 0 {
+                    return self.open_migration(&instance.id, Some(version));
+                }
+                if let Some(reason) = self.migration_refusal(&instance) {
+                    let message = lang::t_with(reason, &[("name", instance.name.as_str())]);
+                    return self.alerts.show(Alert::warn(message)).discard();
+                }
                 // Vanilla starts the version itself. A modded instance installs its loader again at its next launch.
                 instance.version_id = (instance.loader == Loader::Vanilla).then(|| version.clone());
                 instance.mc_version = version;
                 instance.loader_version = None;
+                self.follow.keep_or_end(&mut instance);
                 tasks.push(Task::done(LodestoneAppMessage::Instance(InstanceMessage::Settings(
                     settings::Message::LoadBuilds,
                 ))));

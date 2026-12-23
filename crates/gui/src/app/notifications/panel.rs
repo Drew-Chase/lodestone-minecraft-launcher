@@ -197,6 +197,18 @@ fn title_of(item: &Notification) -> String {
         Kind::InstallDone => lang::t_with("notifications.install.done.title", &[("name", subject)]),
         Kind::InstallFailed => lang::t_with("notifications.install.failed.title", &[("name", subject)]),
         Kind::PackUpdated => lang::t_with("notifications.pack_update.done.title", &[("name", subject)]),
+        Kind::GameUpdated => {
+            let version = item.detail.lines().next().unwrap_or_default();
+            lang::t_with("notifications.game_update.done.title", &[("name", subject), ("version", version)])
+        }
+        Kind::GameUpdateWaiting => {
+            let version = item.target.as_deref().unwrap_or_default();
+            lang::t_with("notifications.game_update.waiting.title", &[("name", subject), ("version", version)])
+        }
+        Kind::GameUpdateFailed => {
+            let version = item.target.as_deref().unwrap_or_default();
+            lang::t_with("notifications.game_update.failed.title", &[("name", subject), ("version", version)])
+        }
         Kind::ExportDone => lang::t_with("notifications.export.done.title", &[("name", subject)]),
         Kind::ExportFailed => lang::t_with("notifications.export.failed.title", &[("name", subject)]),
     }
@@ -213,6 +225,19 @@ fn body_of(item: &Notification) -> String {
         Kind::InstallDone => lang::t("notifications.install.done.body").to_owned(),
         Kind::InstallFailed => lang::t_with("notifications.install.failed.body", &[("error", detail)]),
         Kind::PackUpdated => lang::t("notifications.pack_update.done.body").to_owned(),
+        Kind::GameUpdated => {
+            let disabled: Vec<&str> = detail.lines().skip(1).collect();
+            if disabled.is_empty() {
+                lang::t("notifications.game_update.done.body").to_owned()
+            } else {
+                lang::t_with("notifications.game_update.done.disabled", &[("mods", disabled.join(", ").as_str())])
+            }
+        }
+        Kind::GameUpdateWaiting => match detail.parse().unwrap_or(0) {
+            0 => lang::t("notifications.game_update.waiting.loader").to_owned(),
+            count => lang::t_count("notifications.game_update.waiting.mods", count),
+        },
+        Kind::GameUpdateFailed => lang::t_with("notifications.game_update.failed.body", &[("error", detail)]),
         Kind::ExportDone => lang::t("notifications.export.done.body").to_owned(),
         Kind::ExportFailed => lang::t_with("notifications.export.failed.body", &[("error", detail)]),
     }
@@ -256,7 +281,12 @@ fn actions(item: &Notification) -> Vec<(&'static str, Action)> {
             .into_iter()
             .collect(),
         Kind::LauncherUpdate => vec![("notifications.action.update", Action::Update)],
-        Kind::InstallDone | Kind::PackUpdated => instance
+        Kind::GameUpdateWaiting | Kind::GameUpdateFailed => instance
+            .zip(item.target.clone())
+            .map(|(instance, version)| ("notifications.action.review_mods", Action::Migrate { instance, version }))
+            .into_iter()
+            .collect(),
+        Kind::InstallDone | Kind::PackUpdated | Kind::GameUpdated => instance
             .map(|id| ("notifications.action.open_instance", Action::Instance(id)))
             .into_iter()
             .collect(),

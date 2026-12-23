@@ -50,6 +50,19 @@ pub async fn versions() -> Result<Vec<VersionEntry>, String> {
         .collect())
 }
 
+/// The latest release and snapshot, with every version's id, newest first. Mojang names a release as the latest snapshot when it is the
+/// newer of the two.
+pub async fn latest() -> Result<crate::app::follow::Latest, String> {
+    let manifest = lodestone_loaders::mojang::version_list(&lodestone_net::client())
+        .await
+        .map_err(|error| lang::t_with("install.version_list_failed", &[("error", error.to_string().as_str())]))?;
+    Ok(crate::app::follow::Latest {
+        release: manifest.latest.release.clone(),
+        snapshot: manifest.latest.snapshot.clone(),
+        ids: manifest.versions.iter().map(|version| version.id.clone()).collect(),
+    })
+}
+
 /// A bundled Java runtime the platform offers: its component and a label such as
 /// "Java 21 · delta".
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,6 +5,7 @@
 use iced::window::Id;
 use iced::{Subscription, event, keyboard, mouse, window};
 
+use super::follow;
 use super::games;
 use super::import;
 use super::launch::GameMessage;
@@ -36,6 +37,7 @@ impl LodestoneLauncher {
             iced::time::every(std::time::Duration::from_secs(60 * 60)).map(|_| LodestoneAppMessage::Notifications(notifications::Message::CheckDue)),
             // The launcher checks GitHub for a newer release every half hour while it runs.
             iced::time::every(updater::CHECK_EVERY).map(|_| LodestoneAppMessage::Updater(updater::Message::CheckDue)),
+            self.follow_subscription(),
             perf::subscription(&self.perf).map(LodestoneAppMessage::Perf),
             super::single_instance::focus_requests().map(|()| LodestoneAppMessage::FocusRequested),
             // A close is asked for here, so a running game can be asked about before the launcher goes.
@@ -50,6 +52,15 @@ impl LodestoneLauncher {
     fn playtime_subscription(&self) -> Subscription<LodestoneAppMessage> {
         if self.games.any_running() {
             iced::time::every(games::CHECKPOINT_EVERY).map(|_| LodestoneAppMessage::Game(GameMessage::Checkpoint))
+        } else {
+            Subscription::none()
+        }
+    }
+
+    /// Mojang's version list is read every few minutes while an instance follows the latest version.
+    fn follow_subscription(&self) -> Subscription<LodestoneAppMessage> {
+        if self.any_following() {
+            iced::time::every(follow::CHECK_EVERY).map(|_| LodestoneAppMessage::Follow(follow::Message::CheckDue))
         } else {
             Subscription::none()
         }

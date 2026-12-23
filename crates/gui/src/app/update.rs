@@ -186,6 +186,8 @@ impl LodestoneLauncher {
             LodestoneAppMessage::Export(message) => self.export_message(message),
             LodestoneAppMessage::ServerPack(message) => self.server_pack_message(message),
             LodestoneAppMessage::Creator(message) => self.creator_message(message),
+            LodestoneAppMessage::Migrate(message) => self.migrate_message(message),
+            LodestoneAppMessage::Follow(message) => self.follow_message(message),
             LodestoneAppMessage::Import(message) => self.import_message(message),
             LodestoneAppMessage::Portable(message) => self.portable_message(message),
             LodestoneAppMessage::Updater(message) => self.updater_message(message),
@@ -256,6 +258,7 @@ impl LodestoneLauncher {
             LodestoneAppMessage::Instance(InstanceMessage::Versions(versions::Message::Record(release))) => self.record_release(release),
             LodestoneAppMessage::PackUpdate(message) => self.pack_update_message(message),
             LodestoneAppMessage::Instance(InstanceMessage::Settings(InstanceSettingsMessage::Reinstall)) => self.reinstall_instance(),
+            LodestoneAppMessage::Instance(InstanceMessage::Settings(InstanceSettingsMessage::Migrate)) => self.migrate_shown_instance(),
             LodestoneAppMessage::InstanceSaved { instance, result } => self.instance_saved(instance, result),
             LodestoneAppMessage::InstanceResetAnswered { instance, confirmed } => self.instance_reset_answered(instance, confirmed),
             LodestoneAppMessage::SettingsSaved(result) => self.settings_saved(result),
@@ -434,7 +437,7 @@ impl LodestoneLauncher {
                 self.library.set_instances(instances);
                 self.refresh_instance_page();
                 // The update checks run once the library is known, and then on their clock.
-                self.check_updates_if_due()
+                Task::batch([self.check_updates_if_due(), self.follow_at_start()])
             }
             LodestoneAppMessage::InstancesLoaded(Err(error)) => {
                 warn!("Loading instances failed: {error}");
@@ -584,9 +587,15 @@ impl LodestoneLauncher {
             Page::Servers => self.open_servers(),
             Page::Skins => self.open_skins(),
             Page::Settings => self.open_settings(),
-            Page::Library | Page::Login | Page::Setup | Page::Instance | Page::Resource(_) | Page::Creator(_) | Page::ServerPack | Page::Friends => {
-                Task::none()
-            }
+            Page::Library
+            | Page::Login
+            | Page::Setup
+            | Page::Instance
+            | Page::Resource(_)
+            | Page::Creator(_)
+            | Page::ServerPack
+            | Page::Migrate
+            | Page::Friends => Task::none(),
         }
     }
 

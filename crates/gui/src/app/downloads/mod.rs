@@ -56,6 +56,7 @@ use iced::task::Handle;
 
 use crate::app::database::DownloadTotals;
 use crate::app::export::job::{ExportJob, ExportProgress};
+use crate::app::install::migrate::MigrateRequest;
 use crate::app::install::update::UpdateRequest;
 use crate::app::install::{IconSource, InstallProgress, InstallRequest, Stage};
 use crate::app::pages::discover::Source;
@@ -92,6 +93,8 @@ pub enum JobKind {
     /// Moves an instance onto a release of its modpack, in place. It takes an install slot, and it cannot be paused. It can be
     /// stopped until it starts writing the instance's files, and stopping it after that is refused.
     PackUpdate(Box<UpdateRequest>),
+    /// Moves an instance and its mods onto another Minecraft version. It takes a slot and stops as a pack update does.
+    Migration(Box<MigrateRequest>),
 }
 
 /// A Minecraft version being fetched again, as the popover shows it.
@@ -138,7 +141,7 @@ impl Job {
     pub fn install(&self) -> Option<&InstallRequest> {
         match &self.kind {
             JobKind::Install(request) => Some(request.as_ref()),
-            JobKind::Mod(_) | JobKind::Export(_) | JobKind::Reinstall(_) | JobKind::PackUpdate(_) => None,
+            JobKind::Mod(_) | JobKind::Export(_) | JobKind::Reinstall(_) | JobKind::PackUpdate(_) | JobKind::Migration(_) => None,
         }
     }
 
@@ -146,13 +149,30 @@ impl Job {
     pub fn update(&self) -> Option<&UpdateRequest> {
         match &self.kind {
             JobKind::PackUpdate(request) => Some(request.as_ref()),
-            JobKind::Install(_) | JobKind::Mod(_) | JobKind::Export(_) | JobKind::Reinstall(_) => None,
+            JobKind::Install(_) | JobKind::Mod(_) | JobKind::Export(_) | JobKind::Reinstall(_) | JobKind::Migration(_) => None,
         }
     }
 
-    /// Whether the job runs in one of the install slots: an install, or an in-place update.
+    /// The migration the job runs, when it is one.
+    pub fn migration(&self) -> Option<&MigrateRequest> {
+        match &self.kind {
+            JobKind::Migration(request) => Some(request.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// The instance the job changes in place: the one a pack update or a migration moves.
+    pub fn changes(&self) -> Option<&Instance> {
+        match &self.kind {
+            JobKind::PackUpdate(request) => Some(&request.instance),
+            JobKind::Migration(request) => Some(&request.instance),
+            _ => None,
+        }
+    }
+
+    /// Whether the job runs in one of the install slots: an install, an in-place update, or a migration.
     pub fn takes_slot(&self) -> bool {
-        self.install().is_some() || self.update().is_some()
+        self.install().is_some() || self.changes().is_some()
     }
 
     /// The job's name: the instance's name for an install, an update or an export, the mod's for a mod.
@@ -163,6 +183,7 @@ impl Job {
             JobKind::Export(export) => &export.name,
             JobKind::Reinstall(reinstall) => &reinstall.name,
             JobKind::PackUpdate(update) => &update.instance.name,
+            JobKind::Migration(migration) => &migration.instance.name,
         }
     }
 
@@ -273,6 +294,11 @@ impl Downloads {
     /// Queues an in-place update of an instance and returns its job id. It starts when a running slot is free.
     pub fn enqueue_update(&mut self, request: UpdateRequest) -> u64 {
         self.push(JobKind::PackUpdate(Box::new(request)), JobState::Queued)
+    }
+
+    /// Queues a migration of an instance and returns its job id. It starts when a running slot is free.
+    pub fn enqueue_migration(&mut self, request: MigrateRequest) -> u64 {
+        self.push(JobKind::Migration(Box::new(request)), JobState::Queued)
     }
 
     /// Starts an export and returns its job id. It runs at once, outside the install slots.
@@ -389,6 +415,11 @@ impl Downloads {
         self.job(id)?.update().cloned()
     }
 
+    /// The migration job `id` runs, cloned so it can run on its own task.
+    pub fn migration_start(&self, id: u64) -> Option<MigrateRequest> {
+        self.job(id)?.migration().cloned()
+    }
+
     /// Whether job `id` has started writing its instance. An in-place update that has, is not stopped any more: the rollback
     /// would have to undo files while they are being written.
     pub fn is_applying(&self, id: u64) -> bool {
@@ -499,7 +530,7 @@ impl Downloads {
         let index = self
             .jobs
             .iter()
-            .position(|job| job.id == id && matches!(job.kind, JobKind::Install(_) | JobKind::Export(_) | JobKind::PackUpdate(_)))?;
+            .position(|job| job.id == id && (job.takes_slot() || matches!(job.kind, JobKind::Export(_))))?;
         let job = self.jobs.remove(index);
         if let JobKind::Export(export) = &job.kind {
             export.cancel.store(true, Ordering::SeqCst);
@@ -539,15 +570,15 @@ impl Downloads {
             .map(|job| job.id)
     }
 
-    /// The in-place update of the instance `id`, while it has not ended. It stands for the instance while it runs: its files change,
+    /// The in-place update or migration of the instance `id`, while it has not ended. It stands for the instance while it runs: its files change,
     /// so the instance cannot be launched or edited.
     pub fn update_for_instance(&self, id: &str) -> Option<&Job> {
         self.jobs.iter().find(|job| !job.ended() && self.updates(job, id))
     }
 
-    /// Whether `job` is an in-place update of the instance `id`.
+    /// Whether `job` is an in-place update or a migration of the instance `id`.
     fn updates(&self, job: &Job, id: &str) -> bool {
-        job.update().is_some_and(|update| update.instance.id == id)
+        job.changes().is_some_and(|instance| instance.id == id)
     }
 
     /// The directory names the installs that have not ended will create, so a new install avoids them.

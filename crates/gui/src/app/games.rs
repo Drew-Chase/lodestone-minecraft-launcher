@@ -14,6 +14,7 @@ use tracing::{info, warn};
 
 use super::{Account, LodestoneAppMessage, LodestoneLauncher};
 use crate::app::components::alert::Alert;
+use crate::app::follow;
 use crate::app::lang;
 use crate::app::launch::GameMessage;
 use crate::app::launch::games::{GameBar, GameView, LaunchStatus, Run, RunsPlace, pump};
@@ -318,7 +319,9 @@ impl LodestoneLauncher {
         // the instance asks for that. The quit waits for the tasks above, so the playtime and state are saved first.
         let mut quit = false;
         if !self.games.is_active(&id) {
-            tasks.push(self.record_game_state(&id, InstanceState::Idle));
+            let idle = self.record_game_state(&id, InstanceState::Idle);
+            let ended = LodestoneAppMessage::Follow(follow::Message::GameEnded(id.clone()));
+            tasks.push(if restart { idle } else { idle.chain(Task::done(ended)) });
             if let Some(settings) = self.launch_of(&id) {
                 if let Some(window) = self.id
                     && settings.hide_launcher

@@ -12,6 +12,7 @@ pub(crate) mod ensure;
 pub mod game;
 pub(crate) mod java;
 pub(crate) mod loader;
+pub(crate) mod migrate;
 pub mod modpack;
 pub(crate) mod mods;
 pub(crate) mod pack;
@@ -127,6 +128,10 @@ pub enum Stage {
     Download,
     Loader,
     Modpack,
+    /// A migration fetching the releases its mods move onto.
+    Mods,
+    /// A migration keeping a copy of the worlds and the mods, before it changes them.
+    Backup,
     /// An in-place update working out what it changes, before it touches the instance.
     Plan,
     /// An in-place update writing its changes into the instance. It is not stopped part way from here on.
@@ -142,6 +147,8 @@ impl Stage {
             Stage::Download => lang::t("install.stage.download"),
             Stage::Loader => lang::t("install.stage.loader"),
             Stage::Modpack => lang::t("install.stage.modpack"),
+            Stage::Mods => lang::t("install.stage.mods"),
+            Stage::Backup => lang::t("install.stage.backup"),
             Stage::Plan => lang::t("install.stage.plan"),
             Stage::Apply => lang::t("install.stage.apply"),
             Stage::Finish => lang::t("install.stage.finish"),

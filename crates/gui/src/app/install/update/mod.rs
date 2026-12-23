@@ -118,7 +118,7 @@ pub struct Reviewed {
 pub(crate) fn update(request: UpdateRequest, db: Database) -> impl Sipper<Result<Instance, String>, InstallProgress> {
     sipper(move |mut progress: ProgressSender<InstallProgress>| async move {
         let ws = workspace_of(&request.paths, &request.instance);
-        let mut unwritten = Unwritten { workspace: Some(ws.clone()) };
+        let mut unwritten = Unwritten::new(ws.clone());
         ws.create()?;
         let outcome = run(&request, &db, &ws, &mut progress).await;
         unwritten.disarm();
@@ -148,7 +148,7 @@ pub(crate) async fn recover(paths: LauncherPaths, db: Database) -> Vec<String> {
 }
 
 /// The workspace of an update of `instance`.
-fn workspace_of(paths: &LauncherPaths, instance: &Instance) -> Workspace {
+pub(in crate::app::install) fn workspace_of(paths: &LauncherPaths, instance: &Instance) -> Workspace {
     Workspace::new(
         paths.pack_journal(&instance.id),
         paths.instance(&instance.directory_name),
@@ -158,13 +158,18 @@ fn workspace_of(paths: &LauncherPaths, instance: &Instance) -> Workspace {
 
 /// Removes the workspace of an update dropped before it writes its journal, since then nothing in the instance has changed. Once the
 /// journal exists, the rollback or the next launch settles the workspace, so the guard leaves it alone.
-struct Unwritten {
+pub(in crate::app::install) struct Unwritten {
     workspace: Option<Workspace>,
 }
 
 impl Unwritten {
+    /// Guards `workspace` until the update disarms it.
+    pub(in crate::app::install) fn new(workspace: Workspace) -> Self {
+        Self { workspace: Some(workspace) }
+    }
+
     /// Keeps the workspace: the update ended by itself, and settles it.
-    fn disarm(&mut self) {
+    pub(in crate::app::install) fn disarm(&mut self) {
         self.workspace = None;
     }
 }
@@ -179,7 +184,7 @@ impl Drop for Unwritten {
 
 /// Undoes an update that stopped with an error, from its journal. Only a failure reaches here: the journal, if there is one, names
 /// everything the update changed.
-async fn roll_back(ws: Workspace) {
+pub(in crate::app::install) async fn roll_back(ws: Workspace) {
     match tokio::task::spawn_blocking(move || ws.roll_back()).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => warn!("could not roll back an update that stopped: {error}"),
@@ -204,7 +209,7 @@ async fn run(request: &UpdateRequest, db: &Database, ws: &Workspace, progress: &
     };
     if !request.record_only && request.backup_worlds && request.mc_version != request.instance.mc_version {
         report(progress, Stage::Plan, None, Stage::Plan.label().to_string()).await;
-        back_up_worlds(request).await?;
+        back_up_worlds(request.paths.instance(&request.instance.directory_name)).await?;
     }
     // A reviewed update staged the release when it was reviewed, and the staged files are still there.
     if request.reviewed.is_none() {
@@ -314,9 +319,8 @@ fn updated_instance(request: &UpdateRequest, launch: Option<&Launch>, mod_count:
     instance
 }
 
-/// Backs up every world of the instance into its `backups` folder, before an update changes the Minecraft version.
-async fn back_up_worlds(request: &UpdateRequest) -> Result<(), String> {
-    let folder = request.paths.instance(&request.instance.directory_name);
+/// Backs up every world of the instance folder `folder` into its `backups` folder, before the instance changes its Minecraft version.
+pub(in crate::app::install) async fn back_up_worlds(folder: PathBuf) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         let backups = folder.join("backups");
         for world in files::scan_worlds(&folder) {
@@ -363,6 +367,16 @@ async fn fetch_mods(
             })
         })
         .collect();
+    fetch_jars(progress, client, items, Stage::Modpack).await
+}
+
+/// Fetches `items` side by side, making their folders first, and reports the files done under `stage`.
+pub(in crate::app::install) async fn fetch_jars(
+    progress: &mut ProgressSender<InstallProgress>,
+    client: &reqwest::Client,
+    items: Vec<Item>,
+    stage: Stage,
+) -> Result<(), String> {
     if items.is_empty() {
         return Ok(());
     }
@@ -385,7 +399,7 @@ async fn fetch_mods(
         move |report| {
             let sum = totals.apply(report);
             InstallProgress {
-                stage: Stage::Modpack,
+                stage,
                 fraction: fraction(sum.done, sum.total),
                 detail: lang::t_with(
                     "install.files_count",
@@ -416,7 +430,7 @@ fn writes_from_release(kind: &Kind) -> bool {
 
 /// Finishes a committed update: its originals are discarded and its pristine copies take the old ones' place. A failure here is left
 /// to the next launch, which finishes the same workspace, since the commit already happened.
-async fn settle_committed(ws: &Workspace) {
+pub(in crate::app::install) async fn settle_committed(ws: &Workspace) {
     let ws = ws.clone();
     match tokio::task::spawn_blocking(move || ws.finish()).await {
         Ok(Ok(())) => {}

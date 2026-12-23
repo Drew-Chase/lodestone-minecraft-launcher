@@ -6,8 +6,10 @@ use iced::Task;
 use super::*;
 use crate::app::install::Stage;
 use crate::app::install::download::Transfer;
+use crate::app::install::game::Game;
+use crate::app::install::migrate::plan::Changes;
 use crate::app::pages::discover::Source;
-use crate::app::pages::library::instance::{Biome, Loader};
+use crate::app::pages::library::instance::{Biome, Loader, fixture};
 use crate::app::paths::LauncherPaths;
 
 /// A request for an instance called `name`, with an id derived from the name.
@@ -318,4 +320,48 @@ fn a_data_move_waits_for_every_job_that_has_not_ended() {
     assert!(!queue.has_work(), "a paused install is not work, so an update does not wait for it");
     let _ = queue.cancel(install);
     assert!(!queue.has_unfinished(), "a cancelled install does not");
+}
+
+#[test]
+fn a_migration_takes_a_slot_and_holds_its_instance_until_it_ends() {
+    let mut queue = Downloads::default();
+    let instance = fixture("survival", "Survival", Loader::Fabric);
+    let id = queue.enqueue_migration(MigrateRequest {
+        paths: LauncherPaths::default(),
+        target: Game {
+            minecraft_version: "26.4.1".to_owned(),
+            loader: Loader::Fabric,
+            loader_version: Some("0.20.1".to_owned()),
+        },
+        instance,
+        changes: Changes::default(),
+        disabled: Vec::new(),
+        backup_worlds: true,
+        snapshot_limit: 0,
+        unattended: false,
+    });
+
+    assert!(queue.job(id).is_some_and(Job::takes_slot));
+    assert_eq!(queue.next_start(), Some(id));
+    assert!(queue.update_for_instance("survival").is_some(), "a launch or a delete must find it");
+    assert!(queue.update_for_instance("another").is_none());
+    assert!(queue.pending().is_empty(), "it creates no instance, so the library lists none");
+    assert!(queue.migration_start(id).is_some());
+
+    queue.start(id, handle());
+    assert!(!queue.is_applying(id));
+    queue.record(
+        id,
+        InstallProgress {
+            stage: Stage::Apply,
+            ..report(0.5, 1, 2, 0)
+        },
+    );
+    assert!(queue.is_applying(id), "it is not stopped once it writes the instance");
+
+    queue.finish(id, Ok(()));
+    assert!(
+        queue.update_for_instance("survival").is_none(),
+        "an ended migration lets go of the instance"
+    );
 }

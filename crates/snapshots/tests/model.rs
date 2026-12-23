@@ -88,4 +88,5 @@ fn kinds_have_the_names_the_file_names_use() {
     assert_eq!(Kind::UpdateAll.slug(), "update-all");
     assert_eq!(Kind::Manual.slug(), "manual");
     assert_eq!(Kind::Rollback.slug(), "rollback");
+    assert_eq!(Kind::Migration.slug(), "migration");
 }

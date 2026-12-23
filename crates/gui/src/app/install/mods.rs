@@ -373,7 +373,7 @@ pub(crate) fn fits(release: &ContentVersion, loader: &str, minecraft: &str) -> b
 }
 
 /// The release's required dependencies that name a project.
-fn required(release: &ContentVersion) -> VecDeque<VersionDependency> {
+pub(crate) fn required(release: &ContentVersion) -> VecDeque<VersionDependency> {
     release
         .dependencies
         .iter()
@@ -383,7 +383,7 @@ fn required(release: &ContentVersion) -> VecDeque<VersionDependency> {
 }
 
 /// The release's primary jar, or its first file when none is marked primary.
-fn primary(release: &ContentVersion) -> Option<ContentFile> {
+pub(crate) fn primary(release: &ContentVersion) -> Option<ContentFile> {
     release.files.iter().find(|file| file.primary).or_else(|| release.files.first()).cloned()
 }
 

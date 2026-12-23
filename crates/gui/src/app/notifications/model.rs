@@ -20,6 +20,12 @@ pub enum Kind {
     InstallFailed,
     /// An instance was moved onto a release of its modpack, in place.
     PackUpdated,
+    /// An instance was moved onto another Minecraft version, with its mods.
+    GameUpdated,
+    /// A new Minecraft version is out for an instance that follows the latest, and it waits for its mods or its loader.
+    GameUpdateWaiting,
+    /// An instance that follows the latest version could not be moved onto it.
+    GameUpdateFailed,
     /// An export wrote its package.
     ExportDone,
     /// An export did not write its package.
@@ -28,7 +34,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the bell's documentation lists them.
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Crash,
         Kind::ModpackUpdate,
         Kind::ModUpdate,
@@ -36,6 +42,9 @@ impl Kind {
         Kind::InstallDone,
         Kind::InstallFailed,
         Kind::PackUpdated,
+        Kind::GameUpdated,
+        Kind::GameUpdateWaiting,
+        Kind::GameUpdateFailed,
         Kind::ExportDone,
         Kind::ExportFailed,
     ];
@@ -50,6 +59,9 @@ impl Kind {
             Kind::InstallDone => "install_done",
             Kind::InstallFailed => "install_failed",
             Kind::PackUpdated => "pack_updated",
+            Kind::GameUpdated => "game_updated",
+            Kind::GameUpdateWaiting => "game_update_waiting",
+            Kind::GameUpdateFailed => "game_update_failed",
             Kind::ExportDone => "export_done",
             Kind::ExportFailed => "export_failed",
         }

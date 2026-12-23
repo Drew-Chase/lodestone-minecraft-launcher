@@ -72,7 +72,7 @@ impl LodestoneLauncher {
         Task::batch(tasks)
     }
 
-    /// Starts job `id` on its own task, as an install or an in-place update. `None` for a job that is neither, so the queue stops
+    /// Starts job `id` on its own task, as an install, an in-place update or a migration. `None` for any other job, so the queue stops
     /// rather than spinning on it.
     fn start_job(&mut self, id: u64, db: &Database) -> Option<Task<LodestoneAppMessage>> {
         let on_progress = move |progress| queue(Message::Progress { job: id, progress });
@@ -84,6 +84,11 @@ impl LodestoneLauncher {
         };
         if let Some((request, keep)) = self.downloads.install_start(id) {
             let (task, abort) = Task::sip(install::install(request, db.clone(), keep), on_progress, on_finish).abortable();
+            self.downloads.start(id, abort);
+            return Some(task);
+        }
+        if let Some(request) = self.downloads.migration_start(id) {
+            let (task, abort) = Task::sip(install::migrate::migrate(request, db.clone()), on_progress, on_finish).abortable();
             self.downloads.start(id, abort);
             return Some(task);
         }
@@ -147,6 +152,8 @@ impl LodestoneLauncher {
                 }
                 let question = if self.downloads.is_export(job) {
                     lang::t("export.cancel_confirm")
+                } else if self.downloads.job(job).is_some_and(|job| job.migration().is_some()) {
+                    lang::t("migrate.cancel_confirm")
                 } else if self.downloads.job(job).is_some_and(|job| job.update().is_some()) {
                     lang::t("pack_update.cancel_confirm")
                 } else {
@@ -207,6 +214,10 @@ impl LodestoneLauncher {
     /// database, and a failure shows the reason in an alert as well as in the popover.
     fn install_finished(&mut self, job: u64, result: Result<Box<Instance>, String>) -> Task<LodestoneAppMessage> {
         let bytes = self.downloads.take_bytes(job);
+        if self.downloads.job(job).is_some_and(|job| job.migration().is_some()) {
+            let ended = self.migration_finished(job, result.map(|instance| *instance));
+            return Task::batch([self.count_bytes(bytes), ended, self.start_ready_downloads()]);
+        }
         let mut tasks = vec![self.count_bytes(bytes), self.start_ready_downloads()];
         // An in-place update replaces the instance's row, and the new-instance messages and the portable install do not apply.
         let updating = self.downloads.job(job).is_some_and(|job| job.update().is_some());
@@ -274,7 +285,12 @@ impl LodestoneLauncher {
     /// paused one has no install left to do that, so its folder goes here.
     fn cancel_download(&mut self, job: u64) -> Task<LodestoneAppMessage> {
         let bytes = self.downloads.take_bytes(job);
+        let migration = self.downloads.migration_start(job);
         let folder = self.downloads.cancel(job);
+        if let Some(request) = migration.filter(|request| request.unattended) {
+            self.follow_cancelled(&request);
+        }
+        self.migration_cancelled(job);
         self.sync_pending();
         let removal = folder.map_or_else(Task::none, remove_partial);
         Task::batch([removal, self.count_bytes(bytes), self.start_ready_downloads()])

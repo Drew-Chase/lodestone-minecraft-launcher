@@ -100,8 +100,12 @@ pub enum LodestoneAppMessage {
     Export(ExportMessage),
     /// The server pack wizard: its steps, the scan and the export it runs, and the choices it remembers.
     ServerPack(ServerPackMessage),
+    /// The migration wizard: its steps, what it loads, and the migration it queues.
+    Migrate(crate::app::pages::migrate::Message),
     /// The creator page.
     Creator(crate::app::pages::creator::Message),
+    /// Following the latest Minecraft version: the clock, the version list, and what a look at an instance found.
+    Follow(crate::app::follow::Message),
     /// The Import Instance dialog: its tabs and fields, the files it is given, and the import it reads and queues.
     Import(ImportMessage),
     /// The portable launcher: its check, its install and its buttons.

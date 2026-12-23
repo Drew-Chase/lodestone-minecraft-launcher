@@ -15,6 +15,7 @@ use crate::app::components::launch_rows;
 use crate::app::components::panel::{bordered_panel, divided, divided_panel};
 use crate::app::components::setting_row::{self, described_setting, setting};
 use crate::app::components::{Select, TextButton, Toggle, anim};
+use crate::app::follow::{Channel, Follow, Unready};
 use crate::app::install::catalog::{VersionEntry, is_same_build};
 use crate::app::lang;
 use crate::app::pages::library::instance::{Instance, Loader};
@@ -43,7 +44,14 @@ pub fn game_version<'a>(
         .disabled(instance.locked)
         .width(180);
 
-    let mut rows = vec![setting(lang::t("instance.settings.minecraft"), minecraft)];
+    let migrate = TextButton::ghost(lang::t("instance.settings.migrate"))
+        .on_press(Message::Migrate)
+        .disabled(instance.locked);
+    let mut rows = vec![described_setting(
+        lang::t("instance.settings.minecraft"),
+        lang::t("instance.settings.migrate_hint"),
+        row![minecraft, migrate].spacing(10).align_y(alignment::Vertical::Center),
+    )];
     if instance.locked {
         rows.insert(0, locked_row());
     }
@@ -58,6 +66,11 @@ pub fn game_version<'a>(
 
     let snapshot_toggle = Toggle::new(snapshots).on_toggle(Message::Edit(Edit::Snapshots(!snapshots)));
     rows.push(setting(lang::t("instance.settings.snapshots"), snapshot_toggle));
+
+    // A modpack's instance stays on the version its pack is for, and a locked one on the version it has.
+    if !instance.locked && instance.source_project_id.is_none() {
+        rows.extend(follow_rows(instance.settings.follow));
+    }
 
     let updates_on = !instance.settings.mod_updates_disabled;
     let updates_toggle = Toggle::new(updates_on).on_toggle(Message::Edit(Edit::ModUpdates(!updates_on)));
@@ -74,6 +87,45 @@ pub fn game_version<'a>(
         rows.push(error_row(error));
     }
     divided_panel(rows, launch_rows::panel_padding())
+}
+
+/// Whether the instance follows the latest version, and what it does about mods that are not ready while it does.
+fn follow_rows<'a>(follow: Option<Follow>) -> Vec<Element<'a, Message>> {
+    let unready = follow.map(|follow| follow.unready).unwrap_or_default();
+    let channels = [None, Some(Channel::Release), Some(Channel::Snapshot)];
+    let labels = [
+        lang::t("instance.settings.follow.off"),
+        lang::t("instance.settings.follow.release"),
+        lang::t("instance.settings.follow.snapshot"),
+    ];
+    let selected = channels.iter().position(|channel| *channel == follow.map(|follow| follow.channel));
+    let picker = Select::new(labels, selected)
+        .on_select(move |index| Message::Edit(Edit::Follow(channels[index].map(|channel| Follow { channel, unready }))))
+        .width(220);
+    let mut rows = vec![described_setting(
+        lang::t("instance.settings.follow.title"),
+        lang::t("instance.settings.follow.hint"),
+        picker,
+    )];
+    if let Some(Follow { channel, .. }) = follow {
+        let options = [Unready::Wait, Unready::Disable];
+        let labels = [lang::t("instance.settings.follow.wait"), lang::t("instance.settings.follow.disable")];
+        let selected = options.iter().position(|option| *option == unready);
+        let picker = Select::new(labels, selected)
+            .on_select(move |index| {
+                Message::Edit(Edit::Follow(Some(Follow {
+                    channel,
+                    unready: options[index],
+                })))
+            })
+            .width(220);
+        rows.push(described_setting(
+            lang::t("instance.settings.follow.unready"),
+            lang::t("instance.settings.follow.unready_hint"),
+            picker,
+        ));
+    }
+    rows
 }
 
 /// The loader's type badge beside its build select. The build list is empty while it loads.
