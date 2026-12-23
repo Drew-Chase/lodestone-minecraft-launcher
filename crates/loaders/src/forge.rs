@@ -21,6 +21,17 @@ use crate::sealed;
 pub struct Forge;
 
 const METADATA_URL: &str = "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json";
+/// The builds Forge marks as recommended and latest, by Minecraft version: `{ "promos": { "1.20.1-recommended": "47.4.10" } }`.
+/// The first Minecraft version Forge has an installer for. Older builds were patched into the game's jar by hand.
+const FIRST_WITH_INSTALLER: &str = "1.5.2";
+
+/// Whether Forge has an installer for Minecraft `minecraft`. Forge lists builds back to Minecraft 1.1, but the ones before
+/// 1.5.2 are archives of classes to patch into the game's jar, which no installer does.
+pub fn has_installer(minecraft: &str) -> bool {
+    crate::lookup::compare(minecraft, FIRST_WITH_INSTALLER) != std::cmp::Ordering::Less
+}
+
+const PROMOTIONS_URL: &str = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json";
 const MAVEN_BASE: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge";
 /// The flag that makes the Forge installer write a client.
 pub(crate) const CLIENT_FLAG: &str = "--installClient";
@@ -50,6 +61,15 @@ fn artifact_urls(version: &str) -> [(String, PathBuf); 2] {
         (format!("{MAVEN_BASE}/{version}/{installer}"), PathBuf::from(installer)),
         (format!("{MAVEN_BASE}/{version}/{universal}"), PathBuf::from(universal)),
     ]
+}
+
+/// The build the promotions list recommends for `minecraft`, when it recommends one.
+fn recommended_in(promotions: &serde_json::Value, minecraft: &str) -> Option<String> {
+    promotions
+        .get("promos")?
+        .get(format!("{minecraft}-recommended"))?
+        .as_str()
+        .map(str::to_string)
 }
 
 impl Forge {
@@ -112,6 +132,12 @@ impl LoaderKind for Forge {
             .flatten()
             .map(|version| LoaderVersion::new(version.clone(), Some(minecraft.to_string()), true))
             .collect())
+    }
+
+    /// The build Forge promotes as recommended for `minecraft`, by its number. Forge recommends none for many versions.
+    async fn recommended(http: &reqwest::Client, minecraft: &str) -> Result<Option<String>, LoaderError> {
+        let json = get_json(http, PROMOTIONS_URL).await?;
+        Ok(recommended_in(&json, minecraft))
     }
 
     /// The build number alone: `1.7.10-10.13.4.1614-1.7.10` is `10.13.4.1614`. Old builds carry the name of a branch at the

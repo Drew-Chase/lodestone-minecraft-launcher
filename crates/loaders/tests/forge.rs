@@ -57,3 +57,25 @@ fn a_build_is_found_however_a_pack_writes_it() {
     assert!(!same("1.20.1", "1.20.1-47.4.10", "1.20.1-47.4.1"));
     assert!(!same("1.7.10", "1.7.10-10.13.4.1614-1.7.10", "1.7.10-10.13.4.1558"));
 }
+
+#[test]
+fn the_recommended_build_is_read_from_the_promotions_and_many_versions_have_none() {
+    let promotions: serde_json::Value = serde_json::from_str(
+        r#"{"homepage":"https://files.minecraftforge.net/","promos":{"1.20.1-latest":"47.4.20","1.20.1-recommended":"47.4.10","1.20.3-latest":"49.0.2"}}"#,
+    )
+    .expect("real promotions shape");
+    assert_eq!(recommended_in(&promotions, "1.20.1").as_deref(), Some("47.4.10"));
+    assert_eq!(recommended_in(&promotions, "1.20.3"), None, "Forge recommends no build for 1.20.3");
+    assert_eq!(recommended_in(&serde_json::json!({}), "1.20.1"), None);
+}
+
+#[test]
+fn forge_has_an_installer_from_minecraft_1_5_2_on() {
+    assert!(has_installer("1.5.2"));
+    assert!(has_installer("1.6.4"));
+    assert!(has_installer("1.12.2"));
+    assert!(has_installer("1.21.1"));
+    assert!(!has_installer("1.5.1"));
+    assert!(!has_installer("1.4.7"));
+    assert!(!has_installer("1.2.5"));
+}

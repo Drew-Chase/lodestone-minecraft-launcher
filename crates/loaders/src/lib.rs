@@ -57,6 +57,7 @@ mod forge;
 mod forge_profile;
 mod http;
 mod install;
+mod lookup;
 mod meta;
 mod mod_info;
 pub mod mojang;
@@ -69,10 +70,12 @@ mod vanilla;
 pub use error::LoaderError;
 pub use fabric::Fabric;
 pub use forge::Forge;
+pub use forge::has_installer as forge_has_installer;
 pub use http::set_concurrency as set_download_concurrency;
 pub use install::InstalledVersion;
 pub use meta::{LoaderVersion, ModDependency, ModDependencyKind, ModInfo};
 pub use neoforge::NeoForge;
+pub use neoforge::minecraft_of as neoforge_minecraft;
 pub use quilt::Quilt;
 pub use simple_download_utility::DownloadProgress;
 pub use vanilla::Vanilla;
@@ -138,6 +141,11 @@ pub trait LoaderKind: sealed::Sealed + Send + Sync + 'static {
         Self::install(http, version, game_dir, java, lines, progress)
     }
 
+    /// The build the loader recommends for `minecraft`, as it is listed, when the loader recommends one. Only Forge does.
+    fn recommended(_http: &reqwest::Client, _minecraft: &str) -> impl Future<Output = Result<Option<String>, LoaderError>> + Send {
+        async { Ok(None) }
+    }
+
     /// The part of a build's version that tells it apart among the builds for `minecraft`. Modpacks and other launchers name
     /// a build by it, with or without the Minecraft version its own source writes around it.
     fn build_key<'a>(_minecraft: &str, version: &'a str) -> &'a str {
@@ -193,15 +201,53 @@ impl<K: LoaderKind> Loader<K> {
         K::versions_for_minecraft(&self.http, minecraft).await
     }
 
-    /// The listed build for `minecraft` that `wanted` names, or `None` when there is none. An exact name wins, and otherwise
-    /// the build `wanted` means as a modpack writes it: `10.13.4.1614` finds `1.7.10-10.13.4.1614-1.7.10`.
+    /// The listed build for `minecraft` that `wanted` names, or `None` when there is none. An exact name wins. Otherwise it
+    /// is the build `wanted` means as a modpack or another launcher writes it:
+    ///
+    /// - `10.13.4.1614` finds `1.7.10-10.13.4.1614-1.7.10`, since packs leave out what the loader writes around a number.
+    /// - `forge-47.2.0`, `1.20.1-forge-47.2.0` and `1.21.1-52.1.0:universal` find the builds they name.
+    /// - `latest` is the newest build, and `recommended` the one the loader recommends, or the newest when it recommends none.
+    /// - `26.4.0.16` finds `26.4.0.16-beta` when no release has that number, since packs leave the tag out too.
     pub async fn find_build(&self, minecraft: &str, wanted: &str) -> Result<Option<LoaderVersion>, LoaderError> {
         let mut builds = self.versions_for_minecraft(minecraft).await?;
+        if let Some(named) = lookup::Named::of(wanted) {
+            let recommended = match named {
+                lookup::Named::Recommended => K::recommended(&self.http, minecraft).await?,
+                lookup::Named::Latest => None,
+            };
+            let found = recommended
+                .and_then(|recommended| {
+                    builds
+                        .iter()
+                        .position(|build| Self::is_same_build(minecraft, &build.version, &recommended))
+                })
+                .or_else(|| {
+                    let newest = lookup::newest(&builds)?.version.clone();
+                    builds.iter().position(|build| build.version == newest)
+                });
+            return Ok(found.map(|index| builds.swap_remove(index)));
+        }
+        let wanted = lookup::normalise(K::NAME, minecraft, wanted);
+        let key = K::build_key(minecraft, &wanted);
         let found = builds
             .iter()
-            .position(|build| build.version == wanted)
-            .or_else(|| builds.iter().position(|build| Self::is_same_build(minecraft, &build.version, wanted)));
+            .position(|build| build.version == *wanted)
+            .or_else(|| builds.iter().position(|build| K::build_key(minecraft, &build.version) == key))
+            // A pack may leave out the tag of a build that is not a release. Only a build no release shares its number with
+            // is found this way, since the two lookups above come first.
+            .or_else(|| {
+                builds
+                    .iter()
+                    .position(|build| lookup::untagged(K::build_key(minecraft, &build.version)) == key)
+            });
         Ok(found.map(|index| builds.swap_remove(index)))
+    }
+
+    /// The newest build the loader lists for `minecraft`: its newest release, or its newest build of any kind when it has no
+    /// release. `None` when it lists nothing for that version.
+    pub async fn newest_build(&self, minecraft: &str) -> Result<Option<LoaderVersion>, LoaderError> {
+        let builds = self.versions_for_minecraft(minecraft).await?;
+        Ok(lookup::newest(&builds).cloned())
     }
 
     /// Whether two names mean the same build for `minecraft`, however each writes the Minecraft version around it.

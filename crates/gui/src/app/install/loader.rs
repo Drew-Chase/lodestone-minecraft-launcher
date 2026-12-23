@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use lodestone_loaders::{self as loaders, LoaderKind};
+use lodestone_loaders::{self as loaders, LoaderKind, LoaderVersion};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -28,6 +28,8 @@ pub(crate) async fn install(
     match loader {
         Loader::Vanilla => Err(lang::t("install.loader.vanilla").to_owned()),
         Loader::Fabric => run::<loaders::Fabric>(shared, mc, loader_version, java, game_major, lines).await,
+        // Forge before Minecraft 1.5.2 has no installer to run, so the install says so instead of failing on a download.
+        Loader::Forge if !loaders::forge_has_installer(mc) => Err(lang::t_with("install.loader.forge_no_installer", &[("mc", mc)])),
         Loader::Forge => run::<loaders::Forge>(shared, mc, loader_version, java, game_major, lines).await,
         Loader::Quilt => run::<loaders::Quilt>(shared, mc, loader_version, java, game_major, lines).await,
         Loader::NeoForge => run::<loaders::NeoForge>(shared, mc, loader_version, java, game_major, lines).await,
@@ -50,16 +52,7 @@ async fn run<K: LoaderKind>(
     let _version = ensure::lock(format!("version:{mc}")).await;
     let _loader = ensure::lock("loader".to_string()).await;
     let handle = loaders::Loader::<K>::new();
-    let version = handle
-        .find_build(mc, loader_version)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| {
-            lang::t_with(
-                "install.loader.unavailable",
-                &[("loader", K::NAME), ("version", loader_version), ("mc", mc)],
-            )
-        })?;
+    let version = find_build(&handle, mc, loader_version).await?;
     let failure = match handle.install(&version, shared, java, lines, None).await {
         Ok(installed) => return Ok(installed.id),
         Err(error) => error,
@@ -90,9 +83,43 @@ async fn run<K: LoaderKind>(
         .map_err(|error| error.to_string())
 }
 
+/// The listed build of the loader for Minecraft `mc` that `loader_version` names, or the message that says there is none. The
+/// message names the newest build the loader does list for that version, or says that it lists none, so it can be acted on.
+pub(crate) async fn find_build<K: LoaderKind>(handle: &loaders::Loader<K>, mc: &str, loader_version: &str) -> Result<LoaderVersion, String> {
+    if let Some(build) = handle.find_build(mc, loader_version).await.map_err(|error| error.to_string())? {
+        return Ok(build);
+    }
+    // The list was just read, so a failure to read it again only leaves the newest build out of the message.
+    let newest = handle.newest_build(mc).await.ok().flatten();
+    Err(unavailable(
+        K::NAME,
+        loader_version,
+        mc,
+        newest.as_ref().map(|build| build.version.as_str()),
+    ))
+}
+
+/// Why a loader build cannot be installed: the loader lists no build by that name for the Minecraft version. `newest` is the
+/// newest build it does list for it, when it lists any.
+fn unavailable(loader: &str, version: &str, mc: &str, newest: Option<&str>) -> String {
+    let named = [("loader", loader), ("version", version), ("mc", mc)];
+    match newest {
+        Some(newest) => {
+            let unavailable = lang::t_with("install.loader.unavailable", &named);
+            let hint = lang::t_with("install.loader.newest", &[("loader", loader), ("newest", newest)]);
+            format!("{unavailable}. {hint}")
+        }
+        None => lang::t_with("install.loader.none_for_minecraft", &named),
+    }
+}
+
 /// Tells the install's observer what happens next, from the catalogue key `key`.
 async fn say(lines: Option<&mpsc::Sender<String>>, key: &'static str) {
     if let Some(lines) = lines {
         let _ = lines.send(lang::t(key).to_owned()).await;
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/app/install/loader.rs"]
+mod tests;

@@ -40,7 +40,7 @@ const CLIENT_FLAG: &str = "--install-client";
 /// - `26.1.2.130` is for `26.1.2`, and `26.1.0.19-beta` for `26.1`.
 /// - `26.1.0.0-alpha.1+snapshot-1` is for `26.1-snapshot-1`.
 /// - `0.25w14craftmine.5-beta` is for the snapshot `25w14craftmine`.
-fn minecraft_of(version: &str) -> Option<String> {
+pub fn minecraft_of(version: &str) -> Option<String> {
     let (version, tag) = match version.split_once('+') {
         Some((version, tag)) => (version, Some(tag)),
         None => (version, None),
