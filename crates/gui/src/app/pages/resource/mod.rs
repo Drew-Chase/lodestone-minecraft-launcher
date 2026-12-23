@@ -25,6 +25,7 @@ use lodestone_platforms::{BundledProject, Channel, ContentDetails, ContentType, 
 
 use crate::app::components::button::Variant;
 use crate::app::components::{Tabs, TextButton, html, scrollbar};
+use crate::app::creators::CreatorRef;
 use crate::app::pages::discover::{InstanceChoice, ProjectStatus, Source};
 use crate::app::retention::Retained;
 use crate::app::{lang, perf, scale};
@@ -147,6 +148,8 @@ pub enum Message {
     IconLoaded { url: String, px: u32, handle: Option<image::Handle> },
     /// An action was pressed.
     Act(Action),
+    /// One of the project's creators was pressed: their page opens.
+    OpenCreator(CreatorRef),
     /// A link was pressed in a readme, a description, a changelog or the sidebar.
     Link(String),
     /// A spoiler of the description was opened or closed, by its index in the description.
@@ -188,6 +191,8 @@ pub enum Effect {
     Act(Action),
     /// Open a link in the browser.
     Open(String),
+    /// Open the page of one of the project's creators.
+    OpenCreator(CreatorRef),
     /// Return from the page to the page it was opened from.
     Back,
 }
@@ -198,6 +203,8 @@ pub struct ResourcePage {
     listing: Option<Listing>,
     /// The instance whose Mods tab opened the page. The back step returns to it instead of to Discover.
     origin: Option<InstanceChoice>,
+    /// The number of the visit the page shows (see `creators::Visits`).
+    visit: u64,
     /// Bumped by every [`ResourcePage::show`]. An answer for an older generation is for a project the page no
     /// longer shows, so it is dropped.
     generation: u64,
@@ -241,9 +248,10 @@ impl ResourcePage {
     /// Shows a project, forgetting what the page held for the one before. `origin` is the instance whose Mods tab opened
     /// the project, when one did. The requests the page needs come back as effects, and the answers carry
     /// [`ResourcePage::generation`].
-    pub fn show(&mut self, listing: Listing, origin: Option<InstanceChoice>) -> Vec<Effect> {
+    pub fn show(&mut self, visit: u64, listing: Listing, origin: Option<InstanceChoice>) -> Vec<Effect> {
         let generation = self.generation + 1;
         *self = Self {
+            visit,
             generation,
             listing: Some(listing),
             origin,
@@ -251,6 +259,11 @@ impl ResourcePage {
         };
         let icon = self.listing.as_ref().and_then(|listing| listing.icon_url.clone());
         self.wanted_icons(icon, header::ICON_SIZE)
+    }
+
+    /// The visit the page shows.
+    pub fn visit(&self) -> u64 {
+        self.visit
     }
 
     /// The generation the answers for the project shown must carry.
@@ -268,6 +281,20 @@ impl ResourcePage {
         self.origin.as_ref()
     }
 
+    /// The author the header names, as their page is opened. The details name them by their id once they have loaded, and until then the
+    /// name the page was opened with stands. `None` when nobody is named, or the platform publishes no authors.
+    fn author(&self) -> Option<CreatorRef> {
+        let listing = self.listing.as_ref()?;
+        let named = self.details().and_then(|details| details.author.clone());
+        match self.details().and_then(|details| details.info.creators.first()) {
+            Some(first) if named.is_some() => Some(CreatorRef::member(listing, first)),
+            _ => CreatorRef::of(&Listing {
+                author: named.or_else(|| listing.author.clone()),
+                ..listing.clone()
+            }),
+        }
+    }
+
     /// The project's name: the platform's once the details have loaded, and the name the page was opened with until then.
     pub fn name(&self) -> Option<&str> {
         let listing = self.listing.as_ref()?;
@@ -280,6 +307,14 @@ impl ResourcePage {
     pub fn icon_url(&self) -> Option<&str> {
         let given = self.listing.as_ref().and_then(|listing| listing.icon_url.as_deref());
         given.or_else(|| self.details().and_then(|details| details.icon_url.as_deref()))
+    }
+
+    /// The address of the project's page on its platform: the one the card gave the page, else the one the platform's
+    /// details name once they have loaded. A page opened from a Mods tab row, a dependency or a notification gives none of
+    /// its own. `None` while the details load, and for a project the platform gives no page for.
+    pub fn web_url(&self) -> Option<&str> {
+        let given = self.listing.as_ref().and_then(|listing| listing.web_url.as_deref());
+        given.or_else(|| self.details().and_then(|details| details.web_url.as_deref()))
     }
 
     /// Carries out one message, and returns the requests it starts.
@@ -365,6 +400,7 @@ impl ResourcePage {
                 Vec::new()
             }
             Message::Act(action) => vec![Effect::Act(action)],
+            Message::OpenCreator(creator) => vec![Effect::OpenCreator(creator)],
             Message::Link(url) => vec![Effect::Open(url)],
             Message::Spoiler(index) => {
                 if !self.spoilers.remove(&index) {
@@ -443,7 +479,7 @@ impl ResourcePage {
     }
 
     /// The page. The header and the tabs stay in place, and the tab's content scrolls beneath them.
-    pub fn view(&self, window: Size, status: &ProjectStatus) -> Element<'_, Message> {
+    pub fn view(&self, window: Size, status: &ProjectStatus, before: Option<&str>) -> Element<'_, Message> {
         let tabs = self.tabs();
         let shown = if tabs.contains(&self.tab) { self.tab } else { Tab::Overview };
         let body: Element<'_, Message> = match shown {
@@ -459,9 +495,10 @@ impl ResourcePage {
             },
         };
         let active = tabs.iter().position(|tab| *tab == shown).unwrap_or_default();
-        // The page has no other way back, so the header carries one: to the instance it was opened from, or to Discover.
-        let back_label = match self.origin() {
-            Some(origin) => lang::t_with("resource.back_to", &[("name", origin.name.as_str())]),
+        // The page has no other way back, so the header carries one: to the creator or project `before` names, to the instance it was
+        // opened from, or to Discover.
+        let back_label = match before.or(self.origin().map(|origin| origin.name.as_str())) {
+            Some(name) => lang::t_with("resource.back_to", &[("name", name)]),
             None => lang::t("resource.back").to_string(),
         };
         let back: Element<'_, Message> = TextButton::labeled_icon(Icon::lucide().chevron_left(), back_label, Variant::Ghost)

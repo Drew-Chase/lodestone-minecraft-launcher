@@ -10,6 +10,7 @@ use lodestone_platforms::{ContentType, SearchResult};
 
 use super::*;
 use crate::app::pages::discover::Source;
+use crate::app::pages::discover::loads::ICONS_AT_ONCE;
 use crate::app::pages::discover::types::Artwork;
 use crate::app::retention::IDLE;
 
@@ -66,7 +67,7 @@ fn the_screen_starts_as_many_pictures_as_the_loads_have_room_for_nearest_the_top
         Asset::Banner(banner_url("0")),
         "the hero's banner, the first hit's, comes first"
     );
-    assert!(page.requested.contains(&Asset::Banner(banner_url("0"))));
+    assert!(page.loads.requested.contains(&Asset::Banner(banner_url("0"))));
 }
 
 #[test]
@@ -75,7 +76,7 @@ fn a_picture_below_the_screen_is_not_asked_for() {
     page.wanted(screen());
 
     assert!(
-        !page.requested.contains(&Asset::Banner(banner_url("30"))),
+        !page.loads.requested.contains(&Asset::Banner(banner_url("30"))),
         "hit 30 is far below the first screen"
     );
 }
@@ -116,14 +117,14 @@ fn a_picture_that_leaves_the_screen_is_forgotten_and_asked_for_again_when_it_ret
     let later = Instant::now() + IDLE + Duration::from_secs(1);
     assert_eq!(page.sweep_pictures(later, screen(), true), 1);
     assert!(
-        !page.requested.contains(&Asset::Banner(banner_url("0"))),
+        !page.loads.requested.contains(&Asset::Banner(banner_url("0"))),
         "the page forgets the picture it dropped"
     );
 
     // Back on the first screen, the picture is queued again.
     page.scroll_y = 0.0;
     page.wanted(screen());
-    assert!(page.requested.contains(&Asset::Banner(banner_url("0"))));
+    assert!(page.loads.requested.contains(&Asset::Banner(banner_url("0"))));
 }
 
 #[test]
@@ -170,7 +171,7 @@ fn clearing_forgets_every_picture_and_every_request() {
 
     page.clear_pictures();
 
-    assert!(page.pictures.is_empty());
-    assert!(page.requested.is_empty());
-    assert!(page.icon_queue.is_empty());
+    assert!(page.loads.pictures.is_empty());
+    assert!(page.loads.requested.is_empty());
+    assert!(page.loads.queue.is_empty());
 }

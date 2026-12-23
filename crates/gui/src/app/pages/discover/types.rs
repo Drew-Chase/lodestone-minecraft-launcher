@@ -5,6 +5,7 @@ use super::filters::FilterMessage;
 use super::images::Asset;
 use super::query;
 use super::target::{AddRequest, InstanceChoice, WorldChoice};
+use crate::app::creators::CreatorRef;
 use crate::app::install::InstallRequest;
 use crate::app::lang;
 use crate::app::pages::resource::Listing;
@@ -157,6 +158,8 @@ pub enum Message {
     InstanceSelected(usize),
     /// A card or the hero was pressed for the project with this id: its resource page opens.
     OpenResource(String),
+    /// The author on the card of the project with this id was pressed: their page opens.
+    OpenCreator(String),
     /// The pointer entered (`hovered`) or left the grid card of the project with this id, which grows while hovered.
     Hover { project_id: String, hovered: bool },
     /// A mod was added to an instance, or replaced there, or could not be. The key is the instance, platform and project.
@@ -328,6 +331,8 @@ pub enum Effect {
     OpenInstance(String),
     /// Open a project's resource page.
     OpenResource(Listing),
+    /// Open the page of a project's author.
+    OpenCreator(CreatorRef),
     /// Add a mod to the instance's mods folder, with the release the user picked or the newest that fits.
     AddMod(Box<AddRequest>),
     /// Swap the jar `old_file` of a mod the instance has at another release for the release the request names.

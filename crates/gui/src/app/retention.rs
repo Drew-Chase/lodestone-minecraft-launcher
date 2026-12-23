@@ -145,12 +145,14 @@ impl LodestoneLauncher {
     pub(super) fn sweep_caches(&mut self) {
         let now = Instant::now();
         let discover_on_show = matches!(self.router.current(), Page::Discover);
-        let resource_on_show = matches!(self.router.current(), Page::Resource);
+        let resource_on_show = matches!(self.router.current(), Page::Resource(_));
+        let creator_on_show = matches!(self.router.current(), Page::Creator(_));
         let news_on_show = matches!(self.router.current(), Page::News);
         let instance_on_show = matches!(self.router.current(), Page::Instance);
         let skins_on_show = matches!(self.router.current(), Page::Skins);
         let evicted = self.discover.sweep_pictures(now, self.window_size, discover_on_show)
             + self.resource.sweep_pictures(now, resource_on_show)
+            + self.creator.sweep_pictures(now, self.window_size, creator_on_show)
             + self.news.sweep_pictures(now, news_on_show)
             + self.instance_page.sweep_pictures(now, instance_on_show)
             + self.skins.sweep_previews(now, skins_on_show)
@@ -169,7 +171,8 @@ impl LodestoneLauncher {
         match self.router.current() {
             Page::Discover => self.picture_tasks(),
             Page::News => self.news_pictures(),
-            Page::Resource => self.resource_pictures(),
+            Page::Resource(visit) => self.reshow_resource(visit),
+            Page::Creator(visit) => self.reshow_creator(visit),
             _ => Task::none(),
         }
     }

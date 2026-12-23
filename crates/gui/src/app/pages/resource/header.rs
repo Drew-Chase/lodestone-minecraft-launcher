@@ -6,6 +6,7 @@ use iced::{Element, Length, alignment};
 
 use super::parts::{ModState, chip, chip_row, dimmed, mod_state, picture, primary, stat};
 use super::{Action, Listing, Message, ResourcePage};
+use crate::app::components::author_link::author_link;
 use crate::app::components::hint::hint;
 use crate::app::components::icon_button::ghost_button_style;
 use crate::app::components::{IconButton, Select};
@@ -43,13 +44,11 @@ pub(super) fn view<'a>(page: &'a ResourcePage, status: &ProjectStatus) -> Elemen
             .into(),
     ];
     if let Some(author) = author {
-        info.push(
-            Text::new(lang::t_with("resource.by", &[("author", author.as_str())]))
-                .size(12)
-                .font(fonts::Inter::REGULAR)
-                .color(color::text_muted())
-                .into(),
-        );
+        let by = lang::t_with("resource.by", &[("author", author.as_str())]);
+        info.push(match page.author() {
+            Some(creator) => author_link(by, 12.0, fonts::Inter::REGULAR, Message::OpenCreator(creator)),
+            None => Text::new(by).size(12).font(fonts::Inter::REGULAR).color(color::text_muted()).into(),
+        });
     }
     info.push(
         Text::new(summary)
@@ -80,7 +79,7 @@ pub(super) fn view<'a>(page: &'a ResourcePage, status: &ProjectStatus) -> Elemen
     row![
         picture(page.icon_url().and_then(|url| page.icon(url, ICON_SIZE)), ICON_SIZE),
         column(info).spacing(8).width(Length::Fill),
-        actions(listing, status),
+        actions(page, listing, status),
     ]
     .spacing(20)
     .align_y(alignment::Vertical::Top)
@@ -88,7 +87,7 @@ pub(super) fn view<'a>(page: &'a ResourcePage, status: &ProjectStatus) -> Elemen
 }
 
 /// The header's actions: the instance selector for a mod, the action the project offers, and the link to its page.
-fn actions<'a>(listing: &'a Listing, status: &ProjectStatus) -> Element<'a, Message> {
+fn actions<'a>(page: &'a ResourcePage, listing: &'a Listing, status: &ProjectStatus) -> Element<'a, Message> {
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
     if takes_target(listing.content) {
         rows.push(instance_select(status));
@@ -101,14 +100,14 @@ fn actions<'a>(listing: &'a Listing, status: &ProjectStatus) -> Element<'a, Mess
         .radius(10.0)
         .icon_size(14.0)
         .style(ghost_button_style());
-    let web = match listing.web_url {
+    let web = match page.web_url() {
         Some(_) => web.on_press(Message::Act(Action::OpenWeb)),
         None => web.disabled(true),
     };
     rows.push(
         row![
             primary_action(listing.content, status, None),
-            hint(web, lang::t("resource.action.open_web")),
+            hint(web, lang::t_with("resource.open_in", &[("platform", listing.source.name())])),
         ]
         .spacing(10)
         .align_y(alignment::Vertical::Center)

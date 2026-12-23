@@ -185,6 +185,7 @@ impl LodestoneLauncher {
             LodestoneAppMessage::Downloads(message) => self.downloads_message(message),
             LodestoneAppMessage::Export(message) => self.export_message(message),
             LodestoneAppMessage::ServerPack(message) => self.server_pack_message(message),
+            LodestoneAppMessage::Creator(message) => self.creator_message(message),
             LodestoneAppMessage::Import(message) => self.import_message(message),
             LodestoneAppMessage::Portable(message) => self.portable_message(message),
             LodestoneAppMessage::Updater(message) => self.updater_message(message),
@@ -359,6 +360,7 @@ impl LodestoneLauncher {
                 mods::Message::Toggle { .. } | mods::Message::Menu { .. } | mods::Message::UpdateAll,
             )) if self.shown_instance_updating() => self.alerts.show(Alert::warn(lang::t("pack_update.busy.working"))).discard(),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Open(file_name))) => self.mod_row_pressed(file_name),
+            LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Creator(file_name))) => self.mod_creator_pressed(&file_name),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::GradeOpen(url))) => super::instances::open_source(url),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Toggle { file_name, enabled })) => self.mod_toggle(file_name, enabled),
             LodestoneAppMessage::Instance(InstanceMessage::Mods(mods::Message::Menu { file_name, action })) => {
@@ -582,7 +584,9 @@ impl LodestoneLauncher {
             Page::Servers => self.open_servers(),
             Page::Skins => self.open_skins(),
             Page::Settings => self.open_settings(),
-            Page::Library | Page::Login | Page::Setup | Page::Instance | Page::Resource | Page::ServerPack | Page::Friends => Task::none(),
+            Page::Library | Page::Login | Page::Setup | Page::Instance | Page::Resource(_) | Page::Creator(_) | Page::ServerPack | Page::Friends => {
+                Task::none()
+            }
         }
     }
 

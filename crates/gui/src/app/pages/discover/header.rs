@@ -207,7 +207,7 @@ fn tab(page: &Discover, content: ContentType) -> Element<'_, Message> {
 }
 
 /// The tab's label.
-fn tab_label(content: ContentType) -> &'static str {
+pub fn tab_label(content: ContentType) -> &'static str {
     match content {
         ContentType::Modpack => lang::t("discover.tab.modpacks"),
         ContentType::ResourcePack => lang::t("discover.tab.resource_packs"),

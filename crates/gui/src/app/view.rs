@@ -36,7 +36,7 @@ const TOP_NAV: [Page; 6] = [Page::Library, Page::Discover, Page::Worlds, Page::S
 /// Library.
 fn top_nav_index(page: Page) -> usize {
     match page {
-        Page::Discover | Page::Resource => 1,
+        Page::Discover | Page::Resource(_) | Page::Creator(_) => 1,
         page => TOP_NAV.iter().position(|item| *item == page).unwrap_or(0),
     }
 }
@@ -210,7 +210,7 @@ impl LodestoneLauncher {
                 None => Space::new().into(),
             },
             // The gallery's picture viewer covers the resource page the same way.
-            Page::Resource => match self.resource.viewer() {
+            Page::Resource(_) => match self.resource.viewer() {
                 Some(viewer) => viewer.map(LodestoneAppMessage::Resource),
                 None => Space::new().into(),
             },
@@ -399,7 +399,8 @@ impl LodestoneLauncher {
             Page::Library => "view.library",
             Page::News => "view.news",
             Page::Instance => "view.instance",
-            Page::Resource => "view.resource",
+            Page::Resource(_) => "view.resource",
+            Page::Creator(_) => "view.creator",
             Page::Settings => "view.settings",
             Page::Discover => "view.discover",
             Page::Worlds => "view.worlds",
@@ -434,8 +435,12 @@ impl LodestoneLauncher {
                     },
                 )
                 .map(LodestoneAppMessage::Instance),
-            Page::Resource => match self.resource_status() {
-                Some(status) => self.resource.view(self.window_size, &status).map(LodestoneAppMessage::Resource),
+            Page::Creator(_) => self.creator.view(self.window_size).map(LodestoneAppMessage::Creator),
+            Page::Resource(_) => match self.resource_status() {
+                Some(status) => self
+                    .resource
+                    .view(self.window_size, &status, self.visit_before())
+                    .map(LodestoneAppMessage::Resource),
                 None => Space::new().into(),
             },
             Page::Settings => self

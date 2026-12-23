@@ -17,6 +17,7 @@
 //!    and a delegation arm for the rest.
 //! 6. Add an arm to the root's `outlet()` so the page renders.
 
+pub mod creator;
 pub mod discover;
 pub mod friends;
 pub mod instance;
@@ -56,8 +57,11 @@ pub enum Page {
     /// keeps `Copy`/`Eq` history semantics.
     Instance,
     /// A project's resource page, opened from Discover or an instance's Mods tab. The project lives in the root's
-    /// `ResourcePage`, as the instance page's does.
-    Resource,
+    /// `ResourcePage`, as the instance page's does. The number is the visit: the page holds one project at a time, so each project
+    /// opened is its own entry in the history, and stepping back opens that entry's project again (see `creators::Visits`).
+    Resource(u64),
+    /// A creator's projects on every platform, opened from an author's name. The number is the visit, as the resource page's is.
+    Creator(u64),
     /// The server pack wizard, opened from an instance's menu. Its state lives in the root, as the instance page's does.
     ServerPack,
     /// Every saved world across every instance.
@@ -86,7 +90,8 @@ impl Page {
             Page::Servers => "Servers",
             Page::Friends => "Friends",
             Page::Instance => "Instance",
-            Page::Resource => "Resource",
+            Page::Resource(_) => "Resource",
+            Page::Creator(_) => "Creator",
             Page::Settings => "Settings",
             Page::ServerPack => "Server pack",
         }

@@ -7,32 +7,33 @@
 //! the [`Effect`]s an update returns into tasks, and sends the answers back as
 //! messages.
 
-mod card;
+pub mod card;
 mod filters;
 mod header;
 mod hero;
 mod hover;
 pub(crate) mod images;
+mod loads;
 mod pictures;
 mod place;
 mod query;
-mod results;
+pub mod results;
 mod sidebar;
 mod source;
 mod target;
 mod toolbar;
 mod types;
-mod window;
+pub mod window;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 use crate::app::components::page;
 use crate::app::components::scrollbar;
+use crate::app::creators::CreatorRef;
 use crate::app::lang;
 use crate::app::pages::resource::Listing;
-use crate::app::retention::Retained;
 use crate::app::shared_library::{self, AddedContent, ModSource, SharedRecord};
-use iced::widget::{Space, column, container, image, row, stack};
+use iced::widget::{Space, column, container, row, stack};
 use iced::{Element, Fill, Length, Padding, Size};
 use lodestone_platforms::{ContentType, Facets, SearchPage, SearchSort};
 
@@ -40,11 +41,13 @@ use lodestone_platforms::{ContentType, Facets, SearchPage, SearchSort};
 const FILTERS_PANEL_HEIGHT: f32 = 340.0;
 
 pub use card::{date_only, scene_for, short_count};
+pub use header::tab_label;
 pub use images::{Asset, load_banner, load_icon, load_image, pack_art};
 pub use source::Source;
 pub use target::{AddRequest, InstanceChoice, WorldChoice, takes_target};
 
-use types::Artwork;
+pub use loads::Loads;
+pub use types::Artwork;
 pub use types::{
     Destination, DiscoverView, Effect, InstallState, Message, PlaceOutcome, PlaceRequest, Placement, Project, ProjectStatus, Search, TABS,
 };
@@ -86,17 +89,8 @@ pub struct Discover {
     generation: u64,
     facets: HashMap<(Source, ContentType), Facets>,
     cache: query::Cache,
-    /// The pictures loaded, by what each draws. A picture expires once nothing has used it for a while (see `pictures`).
-    pictures: Retained<Asset, image::Handle>,
-    /// The pictures that could not be had, so the scene stands in for them.
-    failed: HashSet<Asset>,
-    /// The pictures already asked for, loaded or not, so none is asked for twice. A picture that expires is forgotten here,
-    /// so it is asked for again when it comes back on screen.
-    requested: HashSet<Asset>,
-    /// The pictures the results on screen need, waiting for a place among the loads in flight.
-    icon_queue: VecDeque<Asset>,
-    /// How many pictures are loading now.
-    icons_loading: usize,
+    /// The pictures loaded, and the queue of those the results on screen still need (see `loads`).
+    loads: Loads,
     /// How far the content runs past the bottom of the window, as of the last scroll.
     remaining: f32,
     /// How far the content has scrolled down, as of the last scroll. The filter row pins once it reaches the top.
@@ -148,11 +142,7 @@ impl Discover {
             generation: 0,
             facets: HashMap::new(),
             cache: query::Cache::default(),
-            pictures: Retained::default(),
-            failed: HashSet::new(),
-            requested: HashSet::new(),
-            icon_queue: VecDeque::new(),
-            icons_loading: 0,
+            loads: Loads::default(),
             remaining: f32::MAX,
             scroll_y: 0.0,
             filters_open: false,
@@ -539,6 +529,10 @@ impl Discover {
             }
             Message::InstanceSelected(index) => self.select_instance(index),
             Message::OpenResource(project_id) => vec![Effect::OpenResource(self.listing(&project_id))],
+            Message::OpenCreator(project_id) => {
+                let creator = CreatorRef::of(&self.listing(&project_id));
+                creator.map(Effect::OpenCreator).into_iter().collect()
+            }
             Message::Hover { project_id, hovered } => {
                 self.hover(project_id, hovered);
                 Vec::new()

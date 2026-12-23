@@ -65,6 +65,7 @@ impl LodestoneLauncher {
         // The pictures held in memory go too, so each page asks for them again from the cache folder, which is now empty.
         self.discover.clear_pictures();
         self.resource.clear_pictures();
+        self.creator.clear_pictures();
         self.news.clear_pictures();
         self.instance_page.clear_pictures();
         self.art.clear();

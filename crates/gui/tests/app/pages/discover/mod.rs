@@ -318,3 +318,11 @@ fn a_layout_is_saved_under_its_key_and_read_back() {
     }
     assert_eq!(DiscoverView::from_key("gallery"), None, "an unknown key falls back to the default layout");
 }
+
+#[test]
+fn a_large_count_is_shortened_up_to_billions() {
+    assert_eq!(card::short_count(512), "512");
+    assert_eq!(card::short_count(9_400), "9.4K");
+    assert_eq!(card::short_count(18_200_000), "18.2M");
+    assert_eq!(card::short_count(2_111_300_000), "2.1B");
+}

@@ -8,6 +8,7 @@ mod clipboard;
 mod cloud;
 pub mod components;
 mod coop_sync;
+mod creators;
 mod data_folder;
 pub mod database;
 mod discover;
@@ -141,6 +142,9 @@ pub struct LodestoneLauncher {
     instance_page: InstancePage,
     /// The server pack wizard. The page shows what this state holds while it is open.
     server_pack: pages::server_pack::State,
+    creator: pages::creator::CreatorPage,
+    /// What each resource and creator page in the history shows.
+    visits: creators::Visits,
     /// When each instance's mods were last checked against their platforms, and what the check found, for the session.
     mod_checks: HashMap<String, mod_actions::ModCheck>,
     /// When a check of the Mods tab's mods against the platforms last started, whichever instance it was for. The checks
@@ -286,6 +290,8 @@ impl Default for LodestoneLauncher {
             library: Library::default(),
             instance_page: InstancePage::default(),
             server_pack: Default::default(),
+            creator: Default::default(),
+            visits: Default::default(),
             mod_checks: HashMap::new(),
             mod_check_started: None,
             mod_check_timer: false,

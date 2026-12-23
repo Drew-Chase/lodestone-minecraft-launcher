@@ -2,6 +2,7 @@ pub mod account_menu;
 pub mod alert;
 pub mod anim;
 pub mod art_cache;
+pub mod author_link;
 pub mod backdrop;
 pub mod badge;
 pub mod brand_tag;

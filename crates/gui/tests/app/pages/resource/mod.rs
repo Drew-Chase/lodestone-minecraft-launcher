@@ -69,7 +69,7 @@ fn release(id: &str, channel: Option<Channel>, minecraft: &[&str]) -> ContentVer
 #[test]
 fn a_page_offers_only_the_tabs_its_platform_has_data_for() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     assert_eq!(page.tabs(), vec![Tab::Overview, Tab::Versions], "the releases are still loading");
     let generation = page.generation();
     page.update(Message::Details {
@@ -90,9 +90,9 @@ fn a_page_offers_only_the_tabs_its_platform_has_data_for() {
 #[test]
 fn an_answer_for_a_project_the_page_has_left_is_dropped() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let stale = page.generation();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     page.update(Message::Details {
         generation: stale,
         result: Ok(Box::new(details(3))),
@@ -103,7 +103,7 @@ fn an_answer_for_a_project_the_page_has_left_is_dropped() {
 #[test]
 fn the_release_filters_keep_the_releases_on_their_channel_and_version() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     page.update(Message::Versions {
         generation,
@@ -135,7 +135,7 @@ fn each_game_version_is_listed_once_in_the_order_the_releases_give_them() {
 #[test]
 fn a_gallery_picture_steps_within_the_gallery_only() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     page.update(Message::Details {
         generation,
@@ -154,7 +154,7 @@ fn a_gallery_picture_steps_within_the_gallery_only() {
 #[test]
 fn back_asks_the_root_to_leave_the_page() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     assert!(matches!(page.update(Message::Back).as_slice(), [Effect::Back]));
 }
 
@@ -168,9 +168,9 @@ fn the_page_returns_to_the_instance_that_opened_it_only_until_another_project_is
         locked: false,
     };
     let mut page = ResourcePage::default();
-    page.show(listing(), Some(instance));
+    page.show(1, listing(), Some(instance));
     assert_eq!(page.origin().map(|origin| origin.name.as_str()), Some("Ad Astra"));
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     assert!(page.origin().is_none(), "a project opened from Discover returns to Discover");
 }
 
@@ -188,7 +188,7 @@ fn instance(minecraft: &str) -> InstanceChoice {
 #[test]
 fn a_page_opened_from_an_instance_filters_to_its_minecraft_version() {
     let mut page = ResourcePage::default();
-    page.show(listing(), Some(instance("1.20.1")));
+    page.show(1, listing(), Some(instance("1.20.1")));
     let generation = page.generation();
     page.update(Message::Versions {
         generation,
@@ -201,7 +201,7 @@ fn a_page_opened_from_an_instance_filters_to_its_minecraft_version() {
 #[test]
 fn a_page_keeps_any_version_when_no_release_fits_the_instance() {
     let mut page = ResourcePage::default();
-    page.show(listing(), Some(instance("1.20.1")));
+    page.show(1, listing(), Some(instance("1.20.1")));
     let generation = page.generation();
     page.update(Message::Versions {
         generation,
@@ -216,7 +216,7 @@ fn the_page_names_the_project_by_its_details_once_they_load() {
     let mut listing = listing();
     listing.name = "sodium-fabric-0.5.8".to_string();
     let mut page = ResourcePage::default();
-    page.show(listing, None);
+    page.show(1, listing, None);
     assert_eq!(page.name(), Some("sodium-fabric-0.5.8"));
     let generation = page.generation();
     page.update(Message::Details {
@@ -254,7 +254,7 @@ const DESCRIPTION: &str = "<p><img src=\"https://media.forgecdn.net/a.png\"></p>
 #[test]
 fn an_html_description_is_read_and_its_visible_pictures_are_asked_for_in_reading_order() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     let effects = page.update(Message::Details {
         generation,
@@ -273,7 +273,7 @@ fn an_html_description_is_read_and_its_visible_pictures_are_asked_for_in_reading
 #[test]
 fn opening_a_spoiler_asks_for_its_pictures_once() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     page.update(Message::Details {
         generation,
@@ -291,7 +291,7 @@ fn opening_a_spoiler_asks_for_its_pictures_once() {
 #[test]
 fn a_markdown_readme_has_no_html_description() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     let mut readme = details(0);
     readme.description = Some("# Sodium".to_string());
@@ -306,14 +306,14 @@ fn a_markdown_readme_has_no_html_description() {
 #[test]
 fn showing_another_project_forgets_the_description_and_its_open_spoilers() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     page.update(Message::Details {
         generation,
         result: Ok(Box::new(html_details(DESCRIPTION))),
     });
     page.update(Message::Spoiler(0));
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     assert!(page.description.is_none());
     assert!(page.spoilers.is_empty());
 }
@@ -343,7 +343,7 @@ fn iconed_details() -> ContentDetails {
 #[test]
 fn a_page_opened_without_an_icon_asks_for_the_one_its_details_name() {
     let mut page = ResourcePage::default();
-    let opened = page.show(listing(), None);
+    let opened = page.show(1, listing(), None);
     assert!(asked_icons(&opened).is_empty(), "the Mods tab gave no icon, so none is asked for yet");
     let generation = page.generation();
     let effects = page.update(Message::Details {
@@ -361,7 +361,7 @@ fn an_icon_the_card_gave_is_not_asked_for_again_when_the_details_name_it() {
     card.icon_url = Some(NAMED_ICON.to_string());
     let mut page = ResourcePage::default();
     let px = scale::device_px(header::ICON_SIZE);
-    assert_eq!(asked_icons(&page.show(card, None)), vec![(NAMED_ICON.to_string(), px)]);
+    assert_eq!(asked_icons(&page.show(1, card, None)), vec![(NAMED_ICON.to_string(), px)]);
     let generation = page.generation();
     let effects = page.update(Message::Details {
         generation,
@@ -373,7 +373,7 @@ fn an_icon_the_card_gave_is_not_asked_for_again_when_the_details_name_it() {
 #[test]
 fn a_returning_page_asks_again_for_the_icon_its_details_name() {
     let mut page = ResourcePage::default();
-    page.show(listing(), None);
+    page.show(1, listing(), None);
     let generation = page.generation();
     page.update(Message::Details {
         generation,
@@ -382,4 +382,31 @@ fn a_returning_page_asks_again_for_the_icon_its_details_name() {
     page.clear_pictures();
     let px = scale::device_px(header::ICON_SIZE);
     assert_eq!(asked_icons(&page.reshown()), vec![(NAMED_ICON.to_string(), px)]);
+}
+
+#[test]
+fn the_web_page_comes_from_the_card_or_else_from_the_details() {
+    let mut page = ResourcePage::default();
+    page.show(1, listing(), None);
+    assert_eq!(page.web_url(), None, "a Mods tab row gives no address, and the details are still loading");
+    let answer = |page: &ResourcePage| Message::Details {
+        generation: page.generation(),
+        result: Ok(Box::new(ContentDetails {
+            web_url: Some("https://modrinth.com/mod/sodium".to_string()),
+            ..details(0)
+        })),
+    };
+    page.update(answer(&page));
+    assert_eq!(page.web_url(), Some("https://modrinth.com/mod/sodium"));
+
+    page.show(
+        1,
+        Listing {
+            web_url: Some("https://modrinth.com/mod/card".to_string()),
+            ..listing()
+        },
+        None,
+    );
+    page.update(answer(&page));
+    assert_eq!(page.web_url(), Some("https://modrinth.com/mod/card"), "the card's own address wins");
 }

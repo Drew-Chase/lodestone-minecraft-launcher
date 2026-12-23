@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 use iced::widget::image;
-use lodestone_platforms::{ContentType, ContentVersion, SearchPage, SearchQuery, SearchResult, VersionDependency};
+use lodestone_platforms::{ContentType, ContentVersion, CreatorKind, SearchPage, SearchQuery, SearchResult, VersionDependency};
 use sipper::{Sender as ProgressSender, sipper};
 use tracing::warn;
 
 use super::LodestoneAppMessage;
 use super::LodestoneLauncher;
 use super::components::alert::Alert;
+use super::creators::CreatorRef;
 use super::database::{Database, StoredModCheck};
 use super::discover::{MODRINTH, curseforge, details_of, versions_of};
 use super::install::mods::{VersionConflict, add_to_instance, fits};
@@ -597,6 +598,26 @@ impl LodestoneLauncher {
             Some(record) => self.open_mod_resource(&record),
             None => self.open_link(file_name),
         }
+    }
+
+    /// The author on a mod's row was pressed. The page finds them among the creators of the project the mod came from.
+    pub(super) fn mod_creator_pressed(&mut self, file_name: &str) -> Task<LodestoneAppMessage> {
+        let Some(row) = self.instance_page.mods().row(file_name) else {
+            return Task::none();
+        };
+        let (Some(name), Some(record)) = (row.file.author.clone(), row.source.as_ref()) else {
+            return Task::none();
+        };
+        let Some(source) = Source::from_key(&record.platform) else {
+            return Task::none();
+        };
+        self.open_creator(CreatorRef {
+            source,
+            name,
+            id: None,
+            kind: CreatorKind::User,
+            project: (ContentType::Mod, record.project_id.clone()),
+        })
     }
 
     /// Opens the resource page of the project a mod was installed from. The page returns to the instance whose Mods tab

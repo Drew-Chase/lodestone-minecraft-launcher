@@ -24,9 +24,9 @@ use crate::app::lang;
 use crate::app::theme::{color, fonts};
 
 /// The narrowest a grid card may be.
-pub(super) const CARD_MIN_WIDTH: f32 = 280.0;
+pub const CARD_MIN_WIDTH: f32 = 280.0;
 /// The space between cards and rows.
-pub(super) const GAP: f32 = 16.0;
+pub const GAP: f32 = 16.0;
 /// The width at which compact rows sit two to a line.
 pub(super) const COMPACT_TWO_COLUMNS: f32 = 760.0;
 /// The height of the table's header row, above its first row. It is an estimate, so the window starts a little low; the
@@ -131,11 +131,12 @@ fn grid_layout(page: &Discover, width: f32, window: Size) -> Element<'_, Message
     let built = built_rows(rows, columns, cells, |index| match page.results.hits.get(index) {
         Some(hit) => {
             let card = grid_card(
-                page.source,
+                &[page.source],
                 hit,
                 card_width,
                 page.artwork(hit.banner_url.as_deref()),
                 page.icon_artwork(hit.icon_url.as_deref(), TITLE_ICON_SIZE),
+                creator(hit),
                 action(page, hit),
             );
             hoverable(card, page, &hit.id)
@@ -164,6 +165,7 @@ fn compact_layout(page: &Discover, width: f32, window: Size) -> Element<'_, Mess
                 page.source,
                 hit,
                 page.icon_artwork(hit.icon_url.as_deref(), THUMB_SIZE),
+                creator(hit),
                 action(page, hit),
             ),
             &hit.id,
@@ -192,6 +194,7 @@ fn table_layout(page: &Discover, window: Size) -> Element<'_, Message> {
                     page.source,
                     hit,
                     page.icon_artwork(hit.icon_url.as_deref(), THUMB_SIZE),
+                    creator(hit),
                     action(page, hit),
                 ),
                 &hit.id,
@@ -205,13 +208,18 @@ fn table_layout(page: &Discover, window: Size) -> Element<'_, Message> {
         .into()
 }
 
+/// What a press on a hit's author sends: their page opens.
+fn creator(hit: &SearchResult) -> Option<Message> {
+    hit.author.is_some().then(|| Message::OpenCreator(hit.id.clone()))
+}
+
 /// The rows the window builds, each a line of `columns` cells. `cell` builds the cell at an index, which is a hit, or a
 /// placeholder past the last hit.
-fn built_rows<'a>(rows: Rows, columns: usize, cells: usize, cell: impl Fn(usize) -> Element<'a, Message>) -> Vec<Element<'a, Message>> {
+pub fn built_rows<'a, M: 'a>(rows: Rows, columns: usize, cells: usize, cell: impl Fn(usize) -> Element<'a, M>) -> Vec<Element<'a, M>> {
     (rows.first..rows.end)
         .map(|row_index| {
             let start = row_index * columns;
-            let line: Vec<Element<'a, Message>> = (start..(start + columns).min(cells)).map(&cell).collect();
+            let line: Vec<Element<'a, M>> = (start..(start + columns).min(cells)).map(&cell).collect();
             grid::line(line, columns, GAP)
         })
         .collect()
@@ -219,7 +227,7 @@ fn built_rows<'a>(rows: Rows, columns: usize, cells: usize, cell: impl Fn(usize)
 
 /// The built rows with spacers above and below. Together they are as tall as the whole list, so the page's length, its
 /// scrollbar and the point where it asks for the next page do not change with the window.
-fn windowed<'a>(built: Vec<Element<'a, Message>>, rows: Rows, pitch: f32, gap: f32) -> Element<'a, Message> {
+pub fn windowed<'a, M: 'a>(built: Vec<Element<'a, M>>, rows: Rows, pitch: f32, gap: f32) -> Element<'a, M> {
     let mut stack = column![].spacing(gap).width(Fill);
     if let Some(height) = window::top_spacer(rows, pitch, gap) {
         stack = stack.push(Space::new().height(height));

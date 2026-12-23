@@ -96,6 +96,7 @@ pub fn message_kind(message: &LodestoneAppMessage) -> &'static str {
         M::Files(_) => "update.Files",
         M::DependencyConflict(_) => "update.DependencyConflict",
         M::UnlockAnswered { .. } => "update.UnlockAnswered",
+        M::Creator(_) => "update.Creator",
         M::Resource(_) => "update.Resource",
         M::CloseRequested(_) => "update.CloseRequested",
         M::CloseAnswered(_) => "update.CloseAnswered",

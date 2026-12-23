@@ -77,7 +77,7 @@ pub(crate) static MODRINTH: LazyLock<Platform<Modrinth>> = LazyLock::new(Platfor
 static CURSEFORGE: LazyLock<Option<Platform<lodestone_platforms::CurseForge>>> =
     LazyLock::new(|| curseforge_key().map(Platform::<lodestone_platforms::CurseForge>::with_api_key));
 static ATLAUNCHER: LazyLock<Platform<AtLauncher>> = LazyLock::new(Platform::<AtLauncher>::new);
-static FTB: LazyLock<Platform<Ftb>> = LazyLock::new(Platform::<Ftb>::new);
+pub(crate) static FTB: LazyLock<Platform<Ftb>> = LazyLock::new(Platform::<Ftb>::new);
 static TECHNIC: LazyLock<Platform<Technic>> = LazyLock::new(Platform::<Technic>::new);
 
 /// The CurseForge handle, or the message that says why there is none.
@@ -114,7 +114,7 @@ async fn load_facets(source: Source, content: ContentType) -> Result<Facets, Str
 }
 
 /// The versions of one project on `source`.
-pub(super) async fn versions_of(source: Source, content: ContentType, project_id: &str) -> Result<Vec<ContentVersion>, String> {
+pub(crate) async fn versions_of(source: Source, content: ContentType, project_id: &str) -> Result<Vec<ContentVersion>, String> {
     match source {
         Source::Modrinth => MODRINTH.versions(project_id, content).await.map_err(|error| error.to_string()),
         Source::CurseForge => curseforge()?.versions(project_id, content).await.map_err(|error| error.to_string()),
@@ -125,7 +125,7 @@ pub(super) async fn versions_of(source: Source, content: ContentType, project_id
 }
 
 /// The details of one project on `source`: its description, facts and gallery.
-pub(super) async fn details_of(source: Source, content: ContentType, project_id: &str) -> Result<ContentDetails, String> {
+pub(crate) async fn details_of(source: Source, content: ContentType, project_id: &str) -> Result<ContentDetails, String> {
     match source {
         Source::Modrinth => MODRINTH.details(project_id, content).await.map_err(|error| error.to_string()),
         Source::CurseForge => curseforge()?.details(project_id, content).await.map_err(|error| error.to_string()),
@@ -294,6 +294,7 @@ impl LodestoneLauncher {
             Effect::RememberView(view) => self.remember_discover_view(view),
             Effect::Back => self.back_from_discover(),
             Effect::OpenResource(listing) => self.open_resource(listing, None),
+            Effect::OpenCreator(creator) => self.open_creator(creator),
             Effect::AddMod(request) => self.add_mod_task(*request),
             Effect::ReplaceMod { request, old_file } => self.replace_mod_task(*request, old_file),
             Effect::RecordModSources(records) => self.record_mod_sources(records),

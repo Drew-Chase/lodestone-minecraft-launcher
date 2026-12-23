@@ -77,7 +77,7 @@ fn can_go_flags_track_the_stacks() {
 fn the_back_page_is_the_entry_a_back_step_returns_to() {
     let mut router = Router::new(Page::Discover);
     assert_eq!(router.back_page(), None);
-    router.push(Page::Resource);
+    router.push(Page::Resource(1));
     assert_eq!(router.back_page(), Some(Page::Discover));
     router.go_back();
     assert_eq!(router.back_page(), None);
@@ -130,4 +130,19 @@ fn leave_to_another_page_keeps_the_entry_below_it() {
     router.leave(Page::Settings);
     assert_eq!(router.current(), Page::Settings);
     assert_eq!(router.back_page(), Some(Page::Library));
+}
+
+#[test]
+fn each_visit_is_its_own_entry_and_is_held_until_the_history_drops_it() {
+    let mut router = Router::new(Page::Discover);
+    assert!(router.push(Page::Resource(1)));
+    assert!(router.push(Page::Creator(2)));
+    assert!(router.push(Page::Resource(3)), "another project is another entry");
+    router.go_back();
+    assert_eq!(router.current(), Page::Creator(2));
+    router.go_back();
+    assert_eq!(router.current(), Page::Resource(1));
+    assert!(router.holds_visit(3), "a forward step still reaches it");
+    router.push(Page::Library);
+    assert!(router.holds_visit(1) && !router.holds_visit(2) && !router.holds_visit(3));
 }

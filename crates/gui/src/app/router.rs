@@ -108,6 +108,14 @@ impl Router {
         self.forward = history[index + 1..].iter().rev().copied().collect();
     }
 
+    /// Whether the history holds a resource or creator page of this visit, on screen or either side of it.
+    pub fn holds_visit(&self, visit: u64) -> bool {
+        let pages = self.back.iter().chain(&self.forward).chain([&self.current]);
+        pages
+            .into_iter()
+            .any(|page| matches!(page, Page::Resource(held) | Page::Creator(held) if *held == visit))
+    }
+
     /// The page currently on screen.
     pub fn current(&self) -> Page {
         self.current

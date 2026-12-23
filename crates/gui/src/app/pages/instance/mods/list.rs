@@ -14,6 +14,7 @@ use iced_color_extension::rgb;
 use super::grade;
 use super::menu::{self, Menu};
 use super::{Action, Message, ModActivity, Row, State};
+use crate::app::components::author_link::author_link;
 use crate::app::components::badge::Badge;
 use crate::app::components::button::Variant;
 use crate::app::components::context_menu::ContextMenu;
@@ -139,14 +140,7 @@ fn mod_row(state: &State, index: usize, top: bool, bottom: bool) -> Element<'_, 
         title = title.push(Badge::new(lang::t("instance.mods.disabled"), color::text_muted(), rgb!(255, 255, 255, 6%)).compact());
     }
 
-    let details = column![
-        title,
-        Text::new(subtitle(entry))
-            .size(13)
-            .font(fonts::JetBrainsMono::REGULAR)
-            .color(color::text_placeholder()),
-    ]
-    .spacing(4);
+    let details = column![title, subtitle_line(entry),].spacing(4);
 
     // A mod with a newer release shows a button that installs it, the same action as the menu's Update row. A locked
     // instance shows none.
@@ -305,7 +299,32 @@ fn row_highlight(hovered: bool, top: bool, bottom: bool) -> container::Style {
     }
 }
 
-/// The line under a mod's name: its author and version, or its version alone, or the file name when the jar declares
+/// The line under a mod's name. The author of a mod that came from a platform with creators opens their page when pressed.
+fn subtitle_line(entry: &Row) -> Element<'_, Message> {
+    let line = |text: String| {
+        Text::new(text)
+            .size(13)
+            .font(fonts::JetBrainsMono::REGULAR)
+            .color(color::text_placeholder())
+    };
+    let source = entry.source.as_ref().and_then(|record| Source::from_key(&record.platform));
+    let (Some(author), true) = (&entry.file.author, source.is_some_and(|source| source != Source::AtLauncher)) else {
+        return line(subtitle(entry)).into();
+    };
+    let mut parts = row![author_link(
+        lang::t_with("instance.mods.by_author", &[("author", author.as_str())]),
+        13.0,
+        fonts::JetBrainsMono::REGULAR,
+        Message::Creator(entry.file.file_name.clone()),
+    )];
+    if let Some(version) = &entry.file.version {
+        let version = lang::t_with("instance.mods.version", &[("version", version.as_str())]);
+        parts = parts.push(line(format!(" · {version}")));
+    }
+    parts.into()
+}
+
+/// The line under a mod's name as text: its author and version, or its version alone, or the file name when the jar declares
 /// neither.
 fn subtitle(entry: &Row) -> String {
     let file = &entry.file;

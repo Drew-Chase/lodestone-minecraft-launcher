@@ -4,6 +4,7 @@
 
 use iced::Task;
 
+use super::creators::Target;
 use super::discover::{bundled_of, details_of, versions_of};
 use super::instances::open_source;
 use super::pages::Page;
@@ -16,10 +17,31 @@ impl LodestoneLauncher {
     /// Opens a project's resource page. The card's data shows at once, and the details and releases are asked for. `origin`
     /// is the instance whose Mods tab opened the page, when one did, and its back step returns there.
     pub(super) fn open_resource(&mut self, listing: Listing, origin: Option<InstanceChoice>) -> Task<LodestoneAppMessage> {
+        let visit = self.start_visit(Target::Resource {
+            listing: Box::new(listing.clone()),
+            origin: origin.clone(),
+        });
+        let shown = self.show_resource(visit, listing, origin);
+        Task::batch([self.navigate(Page::Resource(visit)), shown])
+    }
+
+    /// Brings the resource page of `visit` back on screen, as it was left when it still holds that project.
+    pub(super) fn reshow_resource(&mut self, visit: u64) -> Task<LodestoneAppMessage> {
+        if self.resource.visit() == visit {
+            return self.resource_pictures();
+        }
+        match self.visits.target(visit).cloned() {
+            Some(Target::Resource { listing, origin }) => self.show_resource(visit, *listing, origin),
+            _ => Task::none(),
+        }
+    }
+
+    /// Puts a project on the page for `visit`, and asks for its details and releases.
+    fn show_resource(&mut self, visit: u64, listing: Listing, origin: Option<InstanceChoice>) -> Task<LodestoneAppMessage> {
         let source = listing.source;
         let content = listing.content;
         let project_id = listing.project_id.clone();
-        let effects = self.resource.show(listing, origin);
+        let effects = self.resource.show(visit, listing, origin);
         let generation = self.resource.generation();
         let details_id = project_id.clone();
         let details = Task::perform(async move { details_of(source, content, &details_id).await }, move |result| {
@@ -31,7 +53,7 @@ impl LodestoneLauncher {
         let releases = Task::perform(async move { versions_of(source, content, &project_id).await }, move |result| {
             LodestoneAppMessage::Resource(Message::Versions { generation, result })
         });
-        let mut tasks = vec![self.navigate(Page::Resource), details, releases];
+        let mut tasks = vec![details, releases];
         tasks.extend(effects.into_iter().map(|effect| self.resource_effect(effect)));
         Task::batch(tasks)
     }
@@ -97,11 +119,16 @@ impl LodestoneLauncher {
             Effect::Back => self.back_from_resource(),
             Effect::Act(action) => self.resource_action(action),
             Effect::Open(url) => open_source(url),
+            Effect::OpenCreator(creator) => self.open_creator(creator),
         }
     }
 
-    /// Returns from the resource page to the page it was opened from: the instance whose Mods tab opened it, or Discover.
+    /// Returns from the resource page to the page it was opened from: a creator's page, the instance whose Mods tab opened it, or
+    /// Discover.
     fn back_from_resource(&mut self) -> Task<LodestoneAppMessage> {
+        if matches!(self.router.back_page(), Some(Page::Creator(_) | Page::Resource(_))) {
+            return self.leave_visit(Page::Discover);
+        }
         match self.resource.origin().map(|origin| origin.id.clone()) {
             Some(id) => self.back_to_instance(&id),
             None => self.back_to_discover(),
@@ -142,12 +169,13 @@ impl LodestoneLauncher {
         let name = self.resource.name().unwrap_or(listing.name.as_str()).to_string();
         // The picture the page shows, which the details supply when the card or the Mods tab gave none.
         let icon_url = self.resource.icon_url().map(str::to_owned);
+        let web_url = self.resource.web_url().map(str::to_owned);
         let project = |version_id: Option<String>| Project {
             source: listing.source,
             content: listing.content,
             project_id: listing.project_id.clone(),
             name: name.clone(),
-            web_url: listing.web_url.clone(),
+            web_url: web_url.clone(),
             icon_url: icon_url.clone(),
             game_versions: Vec::new(),
             version_id,
@@ -169,7 +197,7 @@ impl LodestoneLauncher {
             Action::PickInstance(index) => self.discover.select_instance(index),
             Action::Place(version) => self.discover.place_with(project(version)),
             Action::PickWorld(index) => self.discover.select_world(index),
-            Action::OpenWeb => listing.web_url.map(DiscoverEffect::Open).into_iter().collect(),
+            Action::OpenWeb => web_url.clone().map(DiscoverEffect::Open).into_iter().collect(),
         };
         Task::batch(effects.into_iter().map(|effect| self.discover_effect(effect)))
     }

@@ -100,6 +100,8 @@ pub enum LodestoneAppMessage {
     Export(ExportMessage),
     /// The server pack wizard: its steps, the scan and the export it runs, and the choices it remembers.
     ServerPack(ServerPackMessage),
+    /// The creator page.
+    Creator(crate::app::pages::creator::Message),
     /// The Import Instance dialog: its tabs and fields, the files it is given, and the import it reads and queues.
     Import(ImportMessage),
     /// The portable launcher: its check, its install and its buttons.

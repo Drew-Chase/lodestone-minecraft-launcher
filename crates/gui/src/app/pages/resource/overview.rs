@@ -54,10 +54,10 @@ fn body<'a>(page: &'a ResourcePage) -> Element<'a, Message> {
                 lines = lines.push(text_line(summary));
             }
             // An HTML description that did not come, or has nothing drawable, is still on the platform's page.
-            if details.description_format == DescriptionFormat::Html {
+            if details.description_format == DescriptionFormat::Html && page.web_url().is_some() {
                 let platform = page.listing().map_or("", |listing| listing.source.name());
-                lines = lines
-                    .push(TextButton::ghost(lang::t_with("resource.read_on", &[("platform", platform)])).on_press(Message::Act(Action::OpenWeb)));
+                let label = lang::t_with("resource.open_in", &[("platform", platform)]);
+                lines = lines.push(TextButton::ghost(label).on_press(Message::Act(Action::OpenWeb)));
             } else if summary.is_empty() {
                 lines = lines.push(text_line(lang::t("resource.no_description")));
             }

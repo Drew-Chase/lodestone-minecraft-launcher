@@ -8,6 +8,8 @@ use lodestone_platforms::{ContentDetails, Creator, ProjectLinks, Side};
 use super::parts::{chip, chip_row, heading, loader_label, picture, section};
 use super::{Message, ResourcePage};
 use crate::app::components::TextButton;
+use crate::app::components::author_link::author_link;
+use crate::app::creators::CreatorRef;
 use crate::app::lang;
 use crate::app::pages::discover::date_only;
 use crate::app::theme::{color, fonts};
@@ -108,16 +110,18 @@ fn links<'a>(links: &ProjectLinks) -> Element<'a, Message> {
     column(rows).spacing(4).into()
 }
 
-/// The team: each member's avatar, name and role.
+/// The team: each member's avatar, name and role. A press on a name opens that creator's page.
 fn creators<'a>(page: &'a ResourcePage, creators: &'a [Creator]) -> Element<'a, Message> {
     column(creators.iter().map(|creator| {
-        let mut words = vec![
-            Text::new(creator.name.as_str())
-                .size(13)
-                .font(fonts::Inter::SEMI_BOLD)
-                .color(color::text_headline())
-                .into(),
-        ];
+        let mut words = vec![match page.listing() {
+            Some(listing) => author_link(
+                creator.name.as_str(),
+                13.0,
+                fonts::Inter::SEMI_BOLD,
+                Message::OpenCreator(CreatorRef::member(listing, creator)),
+            ),
+            None => Space::new().into(),
+        }];
         if let Some(role) = &creator.role {
             words.push(
                 Text::new(role.as_str())

@@ -171,6 +171,8 @@ pub enum Message {
     Scrolled(f32),
     /// A mod's row was pressed, by file name. The root opens its resource page, or the search that links it.
     Open(String),
+    /// The author on a mod's row was pressed, by file name. The root opens their page.
+    Creator(String),
     /// A row of a mod's menu was picked, by file name. A separator sends `None`. The root carries the action out.
     Menu { file_name: String, action: Option<Action> },
     /// A message of the dialog on top of the tab.
@@ -481,7 +483,13 @@ impl State {
             }
             // The root answers these: a press opens a mod's page or its search, a menu row runs an action, Update all
             // installs the newer releases, and Add opens Discover.
-            Message::Add | Message::UpdateAll | Message::Snapshot | Message::Open(_) | Message::Menu { .. } | Message::GradeOpen(_) => Task::none(),
+            Message::Add
+            | Message::UpdateAll
+            | Message::Snapshot
+            | Message::Open(_)
+            | Message::Creator(_)
+            | Message::Menu { .. }
+            | Message::GradeOpen(_) => Task::none(),
             Message::GradeToggle(file_name) => {
                 self.grade_open = (self.grade_open.as_deref() != Some(file_name.as_str())).then_some(file_name);
                 Task::none()
