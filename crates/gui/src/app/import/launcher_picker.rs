@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use iced::{Element, Task};
 
-use super::launcher::{self, Launcher, Pick, Scan};
+use super::launcher::{self, Failure, Launcher, Pick, Scan};
 use super::prepare::Work;
 use crate::app::lang;
 
@@ -57,6 +57,26 @@ impl LauncherPicker {
     /// Forgets the checked instances, once they have been imported.
     pub fn clear_chosen(&mut self) {
         self.chosen.clear();
+    }
+
+    /// Unchecks the instances an import tried, and leaves checked the ones the user checked while it read.
+    pub fn uncheck(&mut self, tried: &[Pick]) {
+        for pick in tried {
+            self.chosen.remove(pick);
+        }
+    }
+
+    /// Records the instances an import could not read: each row shows its reason, and can no longer be checked.
+    pub fn mark_failed(&mut self, failed: &[Failure]) {
+        for failure in failed {
+            self.chosen.remove(&failure.pick);
+            let rows = self.scans.iter_mut().filter(|scan| scan.launcher == failure.pick.launcher);
+            for instance in rows.flat_map(|scan| scan.instances.iter_mut()) {
+                if instance.source == failure.pick.source {
+                    instance.summary = Err(failure.reason.clone());
+                }
+            }
+        }
     }
 
     /// The import of the checked instances, or `None` when none is checked.

@@ -253,24 +253,42 @@ impl Setup {
         }
     }
 
+    /// What the footer's last button sends: Finish on the summary, and Next on every other step. It is never the import, so a
+    /// step can always be left.
+    fn next_message(&self) -> Message {
+        if self.step == Step::Done { Message::Finish } else { Message::Next }
+    }
+
+    /// The Import step's own button, while instances are checked: its label, which counts them, and whether it can be pressed.
+    /// It waits while a read is under way.
+    fn import_button(&self) -> Option<(String, bool)> {
+        if self.step != Step::Import || !self.import.has_chosen() {
+            return None;
+        }
+        let count = self.import.chosen_count().to_string();
+        let label = lang::t_with("setup.import.submit_count", &[("count", count.as_str())]).to_string();
+        Some((label, !self.importing))
+    }
+
     /// The footer: Skip on the left, then Back and Next on the right, with the sign-in gate's legal line under them. Next is off
     /// until an account is stored, since the sign-in step moves on only then. On the Import step, once instances are checked,
-    /// Next copies them in and names how many, as the Import dialog's button does.
+    /// an Import button that names how many sits before Next and takes the accent, and Next stays beside it.
     fn footer<'a>(&'a self, context: &Context<'a>) -> Element<'a, Message> {
-        let (next_label, next_message, next_ready): (String, Message, bool) = if self.step == Step::Done {
-            (lang::t("setup.finish").to_string(), Message::Finish, true)
-        } else if self.step == Step::Import && self.import.has_chosen() {
-            let count = self.import.chosen_count().to_string();
-            let label = lang::t_with("setup.import.submit_count", &[("count", count.as_str())]).to_string();
-            (label, Message::Import(ImportMessage::Submit), !self.importing)
+        let padding = Padding::new(0.0).left(18.0).right(18.0).top(9.0).bottom(9.0);
+        let next_label = if self.step == Step::Done {
+            lang::t("setup.finish")
         } else {
-            let ready = !(self.step == Step::SignIn && context.account.is_none());
-            (lang::t("setup.next").to_string(), Message::Next, ready)
+            lang::t("setup.next")
         };
-        let next = TextButton::primary(next_label)
-            .padding(Padding::new(0.0).left(18.0).right(18.0).top(9.0).bottom(9.0))
-            .disabled(!next_ready)
-            .on_press(next_message);
+        let next_ready = !(self.step == Step::SignIn && context.account.is_none());
+        let import = self.import_button();
+        // Next gives the accent to the Import button while there is one, so the two do not compete.
+        let next = if import.is_some() {
+            TextButton::ghost(next_label)
+        } else {
+            TextButton::primary(next_label)
+        };
+        let next = next.padding(padding).disabled(!next_ready).on_press(self.next_message());
         let mut buttons = row![].spacing(10).align_y(alignment::Vertical::Center);
         if self.step != Step::Done {
             buttons = buttons.push(TextButton::ghost(lang::t("setup.skip")).on_press(Message::Skip));
@@ -278,6 +296,14 @@ impl Setup {
         buttons = buttons.push(Space::new().width(Fill));
         if self.step != Step::SignIn {
             buttons = buttons.push(TextButton::ghost(lang::t("setup.back")).on_press(Message::Back));
+        }
+        if let Some((label, ready)) = import {
+            buttons = buttons.push(
+                TextButton::primary(label)
+                    .padding(padding)
+                    .disabled(!ready)
+                    .on_press(Message::Import(ImportMessage::Submit)),
+            );
         }
         buttons = buttons.push(next);
         column![

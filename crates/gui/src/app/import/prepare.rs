@@ -9,7 +9,7 @@ use chrono::Local;
 use lodestone_export::format::lodestone::{self, Manifest};
 use lodestone_platforms::{ContentType, Modpack, SearchQuery};
 
-use super::launcher;
+use super::launcher::{self, Imported};
 use super::page;
 use super::record::{ImportFormat, ImportOrigin, ImportRecord};
 use crate::app::discover::{MODRINTH, curseforge, prepare_modpack, resolve_curseforge_files};
@@ -185,19 +185,29 @@ pub enum Work {
     Launchers(Vec<launcher::Pick>),
 }
 
-/// Reads the import `work` describes and makes the install that queues it.
-pub async fn read(work: Work, paths: LauncherPaths, taken: Vec<String>) -> Result<Vec<Prepared>, String> {
+/// Reads the import `work` describes and makes the installs that queue it. A file, a backup and an address are one import
+/// each, which is read or is the error. The instances of other launchers are read one by one, so the answer holds the ones
+/// that read and the ones that did not.
+pub async fn read(work: Work, paths: LauncherPaths, taken: Vec<String>) -> Result<Imported, String> {
     match work {
-        Work::File(path) => from_file(path, paths, taken).await.map(|one| vec![one]),
-        Work::Backup(path) => from_backup(path, paths, taken).await.map(|one| vec![one]),
-        Work::Url(address) => from_url(address, paths, taken).await.map(|one| vec![one]),
+        Work::File(path) => from_file(path, paths, taken).await.map(one),
+        Work::Backup(path) => from_backup(path, paths, taken).await.map(one),
+        Work::Url(address) => from_url(address, paths, taken).await.map(one),
         Work::Again(record) => again(record, paths, taken).await,
-        Work::Launchers(picks) => blocking(move || launcher::prepare(&picks, &paths, &taken)).await,
+        Work::Launchers(picks) => blocking(move || Ok(launcher::prepare(&picks, &paths, &taken))).await,
+    }
+}
+
+/// The answer of an import that is one install.
+fn one(prepared: Prepared) -> Imported {
+    Imported {
+        prepared: vec![prepared],
+        failed: Vec::new(),
     }
 }
 
 /// Makes the install of a recorded import again, from the source it was started from.
-async fn again(record: ImportRecord, paths: LauncherPaths, taken: Vec<String>) -> Result<Vec<Prepared>, String> {
+async fn again(record: ImportRecord, paths: LauncherPaths, taken: Vec<String>) -> Result<Imported, String> {
     match (record.origin, record.format) {
         (ImportOrigin::Launcher, format) => {
             let launcher = launcher::Launcher::from_format(format).ok_or_else(|| lang::t("import.launcher.unrecognised").to_string())?;
@@ -205,11 +215,11 @@ async fn again(record: ImportRecord, paths: LauncherPaths, taken: Vec<String>) -
                 launcher,
                 source: record.source,
             };
-            blocking(move || launcher::prepare(&[pick], &paths, &taken)).await
+            blocking(move || Ok(launcher::prepare(&[pick], &paths, &taken))).await
         }
-        (ImportOrigin::Url, _) => from_url(record.source, paths, taken).await.map(|one| vec![one]),
-        (ImportOrigin::File, ImportFormat::Lodestone) => from_backup(PathBuf::from(record.source), paths, taken).await.map(|one| vec![one]),
-        (ImportOrigin::File, _) => from_file(PathBuf::from(record.source), paths, taken).await.map(|one| vec![one]),
+        (ImportOrigin::Url, _) => from_url(record.source, paths, taken).await.map(one),
+        (ImportOrigin::File, ImportFormat::Lodestone) => from_backup(PathBuf::from(record.source), paths, taken).await.map(one),
+        (ImportOrigin::File, _) => from_file(PathBuf::from(record.source), paths, taken).await.map(one),
     }
 }
 

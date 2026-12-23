@@ -90,9 +90,11 @@ fn profiles_file(dir: &Path) -> Option<PathBuf> {
     PROFILE_FILES.iter().map(|name| dir.join(name)).find(|path| path.is_file())
 }
 
-/// The Minecraft version, loader and loader version a launch version id names. The ids the launcher writes are a bare
-/// version (`1.20.1`), `fabric-loader-<loader>-<version>`, `quilt-loader-<loader>-<version>`, `<version>-forge-<build>`, or
-/// `neoforge-<build>`. A NeoForge build of `21.1.x` runs on Minecraft `1.21.1`.
+/// The Minecraft version, loader and loader version a launch version id names. The ids the launcher holds are a bare
+/// version (`1.20.1`, `1.21-pre1`), `fabric-loader-<loader>-<version>`, `quilt-loader-<loader>-<version>`, a Forge id, or
+/// `neoforge-<build>`. Forge has written its ids several ways over the years: `1.20.1-forge-47.2.0`, `1.20.3-forge49.0.2`,
+/// `1.12.2-forge1.12.2-14.23.5.2847` and `1.7.10-Forge10.13.4.1614-1.7.10`. The first NeoForge wrote `1.20.1-neoforge-47.1.106`.
+/// The Minecraft version of any other NeoForge build is the one its own number carries.
 fn parse_version(id: &str) -> Result<(String, Loader, Option<String>), String> {
     if let Some(rest) = id.strip_prefix("fabric-loader-") {
         return loader_and_minecraft(rest, Loader::Fabric);
@@ -100,25 +102,48 @@ fn parse_version(id: &str) -> Result<(String, Loader, Option<String>), String> {
     if let Some(rest) = id.strip_prefix("quilt-loader-") {
         return loader_and_minecraft(rest, Loader::Quilt);
     }
-    if let Some((minecraft, build)) = id.split_once("-forge-") {
-        return Ok((minecraft.to_string(), Loader::Forge, Some(forge_version(minecraft, build))));
-    }
     if let Some(build) = id.strip_prefix("neoforge-") {
-        let mut parts = build.split('.');
-        let (Some(major), Some(minor)) = (parts.next(), parts.next()) else {
-            return Err(unrecognised());
-        };
-        let minecraft = if minor == "0" {
-            format!("1.{major}")
-        } else {
-            format!("1.{major}.{minor}")
-        };
+        let minecraft = lodestone_loaders::neoforge_minecraft(build).ok_or_else(unrecognised)?;
         return Ok((minecraft, Loader::NeoForge, Some(build.to_string())));
     }
-    if id.contains('-') {
+    if let Some((minecraft, build)) = id.split_once("-neoforge-") {
+        return named(minecraft, build, Loader::NeoForge);
+    }
+    // The marker is matched whatever its case, since the oldest ids write `Forge`. ASCII lowering keeps the byte offsets.
+    if let Some(at) = id.to_ascii_lowercase().find("-forge") {
+        let build = id[at + "-forge".len()..].trim_start_matches('-');
+        return named(&id[..at], build, Loader::Forge);
+    }
+    if id.contains('-') && !is_vanilla_prerelease(id) {
         return Err(unrecognised());
     }
     Ok((id.to_string(), Loader::Vanilla, None))
+}
+
+/// The answer for an id that names its Minecraft version and its loader's build apart. A Forge build takes the Minecraft
+/// version in front, as the loader's own versions name it.
+fn named(minecraft: &str, build: &str, loader: Loader) -> Result<(String, Loader, Option<String>), String> {
+    if minecraft.is_empty() || build.is_empty() {
+        return Err(unrecognised());
+    }
+    let version = match loader {
+        Loader::Forge => forge_version(minecraft, build),
+        _ => build.to_string(),
+    };
+    Ok((minecraft.to_string(), loader, Some(version)))
+}
+
+/// Whether a vanilla id with a dash is one of Mojang's own: a pre-release, a release candidate or a snapshot of the newer
+/// naming, such as `1.21-pre1`, `1.21.5-rc2` and `26.1-snapshot-3`. Any other dashed id is some other tool's.
+fn is_vanilla_prerelease(id: &str) -> bool {
+    let Some((version, tag)) = id.split_once('-') else {
+        return false;
+    };
+    let numbered = |prefix: &str| {
+        tag.strip_prefix(prefix)
+            .is_some_and(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    version.starts_with(|first: char| first.is_ascii_digit()) && (numbered("pre") || numbered("rc") || numbered("snapshot-"))
 }
 
 /// A fabric or quilt id's `<loader version>-<minecraft version>` part.

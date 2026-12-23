@@ -92,3 +92,49 @@ fn an_unrecognised_version_id_is_refused_with_the_reason() {
     assert_eq!(read(&dir, "p").err(), Some(unrecognised()));
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn every_way_forge_has_written_its_version_id_reads() {
+    let forge = |id: &str| parse_version(id).expect("the id reads");
+    assert_eq!(
+        forge("1.20.1-forge-47.2.0"),
+        ("1.20.1".to_string(), Loader::Forge, Some("1.20.1-47.2.0".to_string()))
+    );
+    assert_eq!(
+        forge("1.20.3-forge49.0.2"),
+        ("1.20.3".to_string(), Loader::Forge, Some("1.20.3-49.0.2".to_string()))
+    );
+    assert_eq!(
+        forge("1.12.2-forge1.12.2-14.23.5.2847"),
+        ("1.12.2".to_string(), Loader::Forge, Some("1.12.2-14.23.5.2847".to_string())),
+        "a build that already carries the Minecraft version does not get it twice"
+    );
+    assert_eq!(
+        forge("1.7.10-Forge10.13.4.1614-1.7.10"),
+        ("1.7.10".to_string(), Loader::Forge, Some("1.7.10-10.13.4.1614-1.7.10".to_string())),
+        "the oldest ids write Forge with a capital"
+    );
+}
+
+#[test]
+fn a_neoforge_id_takes_its_minecraft_version_from_its_own_number() {
+    let neo = |id: &str| parse_version(id).expect("the id reads");
+    assert_eq!(neo("neoforge-21.1.251").0, "1.21.1");
+    assert_eq!(neo("neoforge-21.0.167").0, "1.21");
+    assert_eq!(neo("neoforge-26.1.2.130").0, "26.1.2", "from 26 on, Minecraft has no leading 1.");
+    assert_eq!(
+        neo("1.20.1-neoforge-47.1.106"),
+        ("1.20.1".to_string(), Loader::NeoForge, Some("47.1.106".to_string())),
+        "the first NeoForge names its Minecraft version in front"
+    );
+}
+
+#[test]
+fn a_pre_release_of_minecraft_is_vanilla_and_another_tools_id_is_refused() {
+    for id in ["1.21-pre1", "1.21.5-rc2", "26.1-snapshot-3"] {
+        assert_eq!(parse_version(id), Ok((id.to_string(), Loader::Vanilla, None)));
+    }
+    for id in ["1.20.1-OptiFine_HD_U_I6", "beta-thing-1", "1.21-pre", "1.20.1-forge-"] {
+        assert_eq!(parse_version(id), Err(unrecognised()), "{id} names nothing this app installs");
+    }
+}

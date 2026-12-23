@@ -7,7 +7,7 @@
 //! launchers' folders are read by `launcher/`.
 
 mod dialog;
-mod launcher;
+pub(crate) mod launcher;
 pub(crate) mod launcher_picker;
 mod page;
 mod prepare;
@@ -21,8 +21,10 @@ use tracing::warn;
 
 use super::{LodestoneAppMessage, LodestoneLauncher};
 use crate::app::components::alert::Alert;
+use crate::app::lang;
 use crate::app::pages::setup::Message as SetupMessage;
 use dialog::Tab;
+use launcher::Imported;
 use prepare::{Picked, Prepared};
 use record::ImportRecord;
 
@@ -58,7 +60,7 @@ pub enum Message {
     /// The recent imports were read from the database.
     Recent(Result<Vec<ImportRecord>, String>),
     /// The import was read into the installs that queue it, or could not be.
-    Prepared(Result<Vec<Prepared>, String>),
+    Prepared(Result<Imported, String>),
     /// The From launcher tab's picker: the launchers are looked for and located, and their instances checked.
     Picker(launcher_picker::Message),
 }
@@ -116,12 +118,18 @@ impl LodestoneLauncher {
     }
 
     /// Queues the installs a read answered with, records each for the recent list, and closes the dialog. A read that failed
-    /// stays in the dialog, with its reason.
-    fn import_prepared(&mut self, result: Result<Vec<Prepared>, String>) -> Task<LodestoneAppMessage> {
+    /// stays in the dialog, with its reason. So does one that could not read every instance it was given: the ones it read
+    /// are queued, and the rows of the others say why.
+    fn import_prepared(&mut self, result: Result<Imported, String>) -> Task<LodestoneAppMessage> {
         match result {
-            Ok(prepared) => {
-                self.import = None;
-                self.queue_prepared(prepared)
+            Ok(imported) => {
+                if imported.failed.is_empty() {
+                    self.import = None;
+                } else if let Some(dialog) = self.import.as_mut() {
+                    warn!("some instances could not be imported: {}", imported.failure_lines());
+                    dialog.partly_failed(&imported);
+                }
+                self.queue_prepared(imported.prepared)
             }
             Err(error) => {
                 if let Some(dialog) = self.import.as_mut() {
@@ -199,16 +207,33 @@ impl LodestoneLauncher {
         Task::perform(read, |result| LodestoneAppMessage::Setup(SetupMessage::Import(Message::Prepared(result))))
     }
 
-    /// The read answered. Its installs are queued and the checked instances are cleared, or the reason it failed is shown.
-    fn setup_import_prepared(&mut self, result: Result<Vec<Prepared>, String>) -> Task<LodestoneAppMessage> {
+    /// The read answered. The installs of the instances it read are queued, and every instance it tried is unchecked, so the
+    /// step can move on. An instance it could not read keeps its reason on its row, and one alert names them all.
+    fn setup_import_prepared(&mut self, result: Result<Imported, String>) -> Task<LodestoneAppMessage> {
         self.setup.set_importing(false);
         match result {
-            Ok(prepared) => {
-                self.setup.add_imported(prepared.len());
-                self.setup.launchers_mut().clear_chosen();
-                self.queue_prepared(prepared)
+            Ok(imported) => {
+                self.setup.add_imported(imported.prepared.len());
+                let picker = self.setup.launchers_mut();
+                picker.uncheck(&imported.picks());
+                picker.mark_failed(&imported.failed);
+                let alert = if imported.failed.is_empty() {
+                    Task::none()
+                } else {
+                    let lines = imported.failure_lines();
+                    warn!("some instances could not be imported: {lines}");
+                    let heading = lang::t_count("import.launcher.failed", imported.failed.len());
+                    self.alerts.show(Alert::error(format!("{heading}\n\n{lines}"))).discard()
+                };
+                Task::batch([self.queue_prepared(imported.prepared), alert])
             }
-            Err(error) => self.alerts.show(Alert::error(error)).discard(),
+            Err(error) => {
+                // The read as a whole did not run, so nothing says which instance is at fault. The checks are cleared, since
+                // leaving them would only offer the same import again.
+                warn!("the import could not be read: {error}");
+                self.setup.launchers_mut().clear_chosen();
+                self.alerts.show(Alert::error(error)).discard()
+            }
         }
     }
 }

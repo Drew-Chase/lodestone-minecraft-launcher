@@ -120,3 +120,37 @@ fn clearing_the_checks_forgets_what_was_imported() {
     picker.clear_chosen();
     assert!(!picker.has_chosen());
 }
+
+#[test]
+fn an_instance_an_import_could_not_read_is_unchecked_and_its_row_says_why() {
+    let mut picker = LauncherPicker::default();
+    let _ = picker.update(Message::Scanned(vec![scan_of(
+        Launcher::Prism,
+        vec![
+            listed(Launcher::Prism, "/prism/Alpha", Ok("1.21.1 · VANILLA".to_string())),
+            listed(Launcher::Prism, "/prism/Beta", Ok("1.20.1 · FORGE 47.2.0".to_string())),
+            listed(Launcher::Prism, "/prism/Gamma", Ok("1.20.1 · VANILLA".to_string())),
+        ],
+    )]));
+    let pick = |source: &str| Pick {
+        launcher: Launcher::Prism,
+        source: source.to_string(),
+    };
+    let _ = picker.update(Message::ToggleLauncher(Launcher::Prism));
+    assert_eq!(picker.chosen_count(), 3);
+
+    // Alpha read and Beta did not. Gamma was checked while the import read, so it was not tried.
+    picker.uncheck(&[pick("/prism/Alpha"), pick("/prism/Beta")]);
+    picker.mark_failed(&[Failure {
+        pick: pick("/prism/Beta"),
+        name: "Beta".to_string(),
+        reason: "Could not be read".to_string(),
+    }]);
+
+    assert_eq!(picker.chosen.iter().cloned().collect::<Vec<_>>(), vec![pick("/prism/Gamma")]);
+    let rows = &picker.scans[0].instances;
+    assert_eq!(rows[1].summary, Err("Could not be read".to_string()), "the row shows the reason");
+    assert!(rows[0].summary.is_ok() && rows[2].summary.is_ok());
+    let _ = picker.update(Message::ToggleInstance(pick("/prism/Beta")));
+    assert!(!picker.chosen.contains(&pick("/prism/Beta")), "a row that failed cannot be checked again");
+}

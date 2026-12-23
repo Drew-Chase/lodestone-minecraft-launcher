@@ -14,7 +14,7 @@ use iced::{Element, Fill, Padding, Task, alignment};
 use tracing::warn;
 
 use super::Message;
-use super::launcher::Launcher;
+use super::launcher::{Imported, Launcher};
 use super::launcher_picker::{self as picker, LauncherPicker};
 use super::prepare::{self, Picked, Work};
 use super::record::{ImportFormat, ImportRecord};
@@ -113,6 +113,16 @@ impl Dialog {
     pub fn failed(&mut self, error: String) {
         self.reading = None;
         self.error = Some(error);
+    }
+
+    /// Records that the read ended with some instances unread. The ones it tried are unchecked, the rows of the unread ones
+    /// say why, and the status line names them.
+    pub fn partly_failed(&mut self, imported: &Imported) {
+        self.reading = None;
+        self.launchers.uncheck(&imported.picks());
+        self.launchers.mark_failed(&imported.failed);
+        let heading = lang::t_count("import.launcher.failed", imported.failed.len());
+        self.error = Some(format!("{heading}\n{}", imported.failure_lines()));
     }
 
     /// Stops the read under way, if there is one.

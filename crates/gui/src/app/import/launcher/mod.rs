@@ -135,8 +135,14 @@ impl Launcher {
         }
     }
 
-    /// Reads the instance at `source`.
+    /// Reads the instance at `source`. A modded instance that records no loader version cannot be installed, so it is
+    /// refused here, where its row can say so, and not later by the install.
     fn read(self, source: &str) -> Result<Meta, String> {
+        self.read_meta(source).and_then(installable)
+    }
+
+    /// Reads the instance at `source`, as its launcher records it.
+    fn read_meta(self, source: &str) -> Result<Meta, String> {
         match self {
             Launcher::Prism | Launcher::MultiMc => prism::read(Path::new(source)),
             Launcher::AtLauncher => atlauncher::read(Path::new(source)),
@@ -222,29 +228,94 @@ pub fn locate(launcher: Launcher, folder: PathBuf) -> Result<Scan, String> {
     Ok(listed(launcher, Some(folder), &dir))
 }
 
-/// Reads the checked instances and makes the install of each, with the record the dialog lists it under. Runs on the blocking
-/// pool. An instance that cannot be read fails the whole import, with the reason.
-pub fn prepare(picks: &[Pick], paths: &LauncherPaths, taken: &[String]) -> Result<Vec<Prepared>, String> {
-    let mut taken = taken.to_vec();
-    let mut prepared = Vec::with_capacity(picks.len());
-    for pick in picks {
-        let meta = pick.launcher.read(&pick.source)?;
-        let planned = copy::plan(&meta.game_dir, &meta.skip).map_err(unreadable)?;
-        let directory_name = naming::unique_directory_name(&paths.instances(), &naming::clean_directory_name(&meta.name), &taken);
-        taken.push(directory_name.clone());
-        prepared.push(Prepared {
-            request: request(paths, &meta, directory_name),
-            record: ImportRecord {
-                name: meta.name,
-                format: pick.launcher.format(),
-                origin: ImportOrigin::Launcher,
-                source: pick.source.clone(),
-                bytes: copy::total_bytes(&planned),
-                imported_at: Local::now(),
-            },
+/// What reading the checked instances gave: the installs of the ones that read, and the ones that did not, each with its reason.
+#[derive(Debug, Clone, Default)]
+pub struct Imported {
+    /// The installs to queue, in the order the instances were checked.
+    pub prepared: Vec<Prepared>,
+    /// The instances that could not be read.
+    pub failed: Vec<Failure>,
+}
+
+/// A checked instance that could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// The instance, as it was checked.
+    pub pick: Pick,
+    /// The name the instance goes by: its launcher's name for it, or its folder's name when that could not be read.
+    pub name: String,
+    /// Why it could not be read.
+    pub reason: String,
+}
+
+impl Imported {
+    /// Every instance the read tried, whether it read or not.
+    pub fn picks(&self) -> Vec<Pick> {
+        let read = self.prepared.iter().filter_map(|prepared| {
+            Some(Pick {
+                launcher: Launcher::from_format(prepared.record.format)?,
+                source: prepared.record.source.clone(),
+            })
         });
+        read.chain(self.failed.iter().map(|failure| failure.pick.clone())).collect()
     }
-    Ok(prepared)
+
+    /// One line per instance that could not be read, as `name: reason`, for the message that reports them.
+    pub fn failure_lines(&self) -> String {
+        self.failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.name, failure.reason))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Reads the checked instances and makes the install of each, with the record the dialog lists it under. Runs on the blocking
+/// pool. An instance that cannot be read is reported with its reason, and the others are still imported.
+pub fn prepare(picks: &[Pick], paths: &LauncherPaths, taken: &[String]) -> Imported {
+    let mut taken = taken.to_vec();
+    let mut imported = Imported::default();
+    for pick in picks {
+        match prepare_one(pick, paths, &taken) {
+            Ok(prepared) => {
+                taken.push(prepared.request.directory_name.clone());
+                imported.prepared.push(prepared);
+            }
+            Err((name, reason)) => imported.failed.push(Failure {
+                pick: pick.clone(),
+                name,
+                reason,
+            }),
+        }
+    }
+    imported
+}
+
+/// Reads one checked instance and makes its install. A failure comes with the name the instance goes by.
+fn prepare_one(pick: &Pick, paths: &LauncherPaths, taken: &[String]) -> Result<Prepared, (String, String)> {
+    let meta = pick.launcher.read(&pick.source).map_err(|reason| (source_name(&pick.source), reason))?;
+    let planned = copy::plan(&meta.game_dir, &meta.skip).map_err(|error| (meta.name.clone(), unreadable(error)))?;
+    let directory_name = naming::unique_directory_name(&paths.instances(), &naming::clean_directory_name(&meta.name), taken);
+    Ok(Prepared {
+        request: request(paths, &meta, directory_name),
+        record: ImportRecord {
+            name: meta.name,
+            format: pick.launcher.format(),
+            origin: ImportOrigin::Launcher,
+            source: pick.source.clone(),
+            bytes: copy::total_bytes(&planned),
+            imported_at: Local::now(),
+        },
+    })
+}
+
+/// The name a source goes by when its instance cannot be read: the last part of its folder, or of an official launcher
+/// profile, its id.
+fn source_name(source: &str) -> String {
+    match source.rsplit_once('#') {
+        Some((_, profile)) if !profile.is_empty() => profile.to_string(),
+        _ => folder_name(Path::new(source)),
+    }
 }
 
 /// Looks for `launcher` in the saved folder, the default folders, and the folders its uninstall entry names.
@@ -349,7 +420,7 @@ fn request(paths: &LauncherPaths, meta: &Meta, directory_name: String) -> Instal
 
 /// The dialog's row for an instance, from what its launcher's metadata read as.
 fn instance(launcher: Launcher, source: String, folder_name: String, read: Result<Meta, String>) -> Instance {
-    match read {
+    match read.and_then(installable) {
         Ok(meta) => Instance {
             launcher,
             source,
@@ -398,6 +469,15 @@ fn unsupported_loader(name: &str) -> String {
 /// The reason an instance cannot be imported: its Minecraft version is not recorded.
 fn no_version() -> String {
     lang::t("import.launcher.no_version").to_string()
+}
+
+/// The instance, when the install can make it. A modded instance that records no loader version is refused, since the install
+/// has no build to ask the loader for.
+fn installable(meta: Meta) -> Result<Meta, String> {
+    if meta.loader != Loader::Vanilla && meta.loader_version.is_none() {
+        return Err(lang::t("import.launcher.no_loader_version").to_string());
+    }
+    Ok(meta)
 }
 
 /// The reason an instance cannot be imported: its game folder is not there.

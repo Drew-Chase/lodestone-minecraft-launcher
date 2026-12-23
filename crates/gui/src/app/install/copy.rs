@@ -64,14 +64,27 @@ pub fn plan(root: &Path, skip: &[String]) -> io::Result<Vec<Planned>> {
             Err(error) => return Err(error),
         };
         for entry in entries {
-            let entry = entry?;
+            // An entry that cannot be read is left out, as a folder inside the root is: the other launcher may be removing it.
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    warn!("could not read an entry of {}: {error}", folder.display());
+                    continue;
+                }
+            };
             let name = entry.file_name().to_string_lossy().into_owned();
             if is_leftover(&name) || (prefix.is_empty() && is_skipped(&name, skip)) {
                 continue;
             }
             let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
             let source = entry.path();
-            let file_type = entry.file_type()?;
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) => {
+                    warn!("could not read {}: {error}", source.display());
+                    continue;
+                }
+            };
             if file_type.is_symlink() {
                 // A link to a folder is left out, since it may lead anywhere. A link to a file is copied as the file.
                 if let Ok(meta) = fs::metadata(&source)
@@ -86,8 +99,14 @@ pub fn plan(root: &Path, skip: &[String]) -> io::Result<Vec<Planned>> {
             } else if file_type.is_dir() {
                 folders.push((source, path));
             } else if file_type.is_file() {
-                let size = entry.metadata()?.len();
-                planned.push(Planned { path, source, size });
+                match entry.metadata() {
+                    Ok(meta) => planned.push(Planned {
+                        path,
+                        source,
+                        size: meta.len(),
+                    }),
+                    Err(error) => warn!("could not read {}: {error}", source.display()),
+                }
             }
         }
     }

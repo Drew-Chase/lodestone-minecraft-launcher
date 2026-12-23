@@ -111,9 +111,10 @@ fn preparing_a_prism_instance_copies_its_game_folder_and_records_the_import() {
         }],
         &paths,
         &[],
-    )
-    .expect("the instance prepares");
+    );
 
+    assert!(prepared.failed.is_empty(), "the instance prepares");
+    let prepared = prepared.prepared;
     assert_eq!(prepared.len(), 1);
     let one = &prepared[0];
     assert_eq!(one.request.name, "Better Pack");
@@ -151,9 +152,66 @@ fn two_instances_with_one_name_get_different_folders() {
         })
         .collect::<Vec<_>>();
     let paths = LauncherPaths::new(root.join("launcher"));
-    let prepared = prepare(&picks, &paths, &[]).expect("both prepare");
+    let prepared = prepare(&picks, &paths, &[]).prepared;
+    assert_eq!(prepared.len(), 2, "both prepare");
     assert_ne!(prepared[0].request.directory_name, prepared[1].request.directory_name);
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_instance_that_cannot_be_read_is_reported_and_the_others_still_import() {
+    let root = scratch("mixed");
+    let good = root.join("Good");
+    put(&good, "mmc-pack.json", r#"{"components":[{"uid":"net.minecraft","version":"1.20.1"}]}"#);
+    put(&good, "instance.cfg", "name=Good\n");
+    put(&good, "minecraft/options.txt", "x");
+    // The second instance has no metadata at all, and the third reads but has no game folder to copy.
+    let broken = root.join("Broken");
+    std::fs::create_dir_all(&broken).expect("folder made");
+    let picks: Vec<Pick> = [&broken, &good]
+        .iter()
+        .map(|folder| Pick {
+            launcher: Launcher::Prism,
+            source: folder.to_string_lossy().into_owned(),
+        })
+        .collect();
+    let paths = LauncherPaths::new(root.join("launcher"));
+
+    let imported = prepare(&picks, &paths, &[]);
+
+    assert_eq!(imported.prepared.len(), 1, "the readable instance is still imported");
+    assert_eq!(imported.prepared[0].request.name, "Good");
+    assert_eq!(imported.failed.len(), 1);
+    assert_eq!(imported.failed[0].pick, picks[0]);
+    assert_eq!(imported.failed[0].name, "Broken", "an unread instance goes by its folder's name");
+    assert!(!imported.failed[0].reason.is_empty());
+    assert_eq!(imported.picks().len(), 2, "every instance the read tried is named, read or not");
+    assert!(imported.failure_lines().starts_with("Broken: "));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_modded_instance_with_no_loader_version_is_refused_where_its_row_can_say_so() {
+    let refused = installable(meta("Pack", "1.20.1", Loader::Forge, None));
+    assert_eq!(refused.err(), Some(lang::t("import.launcher.no_loader_version").to_string()));
+    assert!(
+        installable(meta("Pack", "1.20.1", Loader::Vanilla, None)).is_ok(),
+        "vanilla has no loader version"
+    );
+    assert!(installable(meta("Pack", "1.20.1", Loader::Forge, Some("1.20.1-47.2.0"))).is_ok());
+    let row = instance(
+        Launcher::AtLauncher,
+        "/at/Pack".to_string(),
+        "Pack".to_string(),
+        Ok(meta("Pack", "1.20.1", Loader::NeoForge, None)),
+    );
+    assert!(row.summary.is_err(), "the row cannot be checked");
+}
+
+#[test]
+fn an_unread_official_profile_goes_by_its_profile_id() {
+    assert_eq!(source_name("/home/me/.minecraft#abc123"), "abc123");
+    assert_eq!(source_name("/home/me/prism/instances/My Pack"), "My Pack");
 }
 
 #[test]
@@ -201,9 +259,11 @@ async fn preview_the_copies_on_this_machine() {
     let paths = LauncherPaths::new(std::env::temp_dir().join("lodestone-preview"));
     let prepared = tokio::task::spawn_blocking(move || prepare(&picks, &paths, &[]))
         .await
-        .expect("the preview runs")
-        .expect("the instances prepare");
-    for one in prepared {
+        .expect("the preview runs");
+    for failure in &prepared.failed {
+        println!("{} could not be read: {}", failure.name, failure.reason);
+    }
+    for one in prepared.prepared {
         let payload = one.request.modpack.expect("a launcher import carries its folder");
         let origin = &payload.unpacks[0].origin;
         println!("{} -> {} bytes, {:?}", one.request.name, one.record.bytes, origin);
