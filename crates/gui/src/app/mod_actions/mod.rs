@@ -21,7 +21,7 @@ use super::database::{Database, StoredModCheck};
 use super::discover::{MODRINTH, curseforge, details_of, versions_of};
 use super::install::mods::{VersionConflict, add_to_instance, fits};
 use super::lang;
-use super::mod_sources::{CheckContext, Checks, check_mods, sha1_of_file};
+use super::mod_sources::{CheckContext, Checks, check_mods, is_project, sha1_of_file};
 use super::pages::Page;
 use super::pages::discover::{AddRequest, InstanceChoice, Project, Source, load_icon};
 use super::pages::instance::Tab;
