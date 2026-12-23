@@ -370,11 +370,20 @@ struct Build<'a> {
 
 /// Whether the launch is Forge's module bootstrap, which loads Minecraft from the processed jar its installer writes.
 fn forge_bootstrap(target: &Target, merged: &Manifest) -> bool {
-    matches!(target.loader, Loader::Forge | Loader::NeoForge)
-        && matches!(
-            merged.main_class.as_deref(),
-            Some("cpw.mods.bootstraplauncher.BootstrapLauncher" | "net.minecraftforge.bootstrap.ForgeBootstrap")
+    matches!(target.loader, Loader::Forge | Loader::NeoForge) && is_module_bootstrap(merged.main_class.as_deref())
+}
+
+/// Whether `main_class` is one of the bootstraps that load Minecraft as a module: the one Forge used from Minecraft 1.17,
+/// Forge's own for 1.20.2, and the one that replaced it from 1.20.3.
+fn is_module_bootstrap(main_class: Option<&str>) -> bool {
+    matches!(
+        main_class,
+        Some(
+            "cpw.mods.bootstraplauncher.BootstrapLauncher"
+                | "net.minecraftforge.bootstrap.BootstrapLauncher"
+                | "net.minecraftforge.bootstrap.ForgeBootstrap"
         )
+    )
 }
 
 /// The launcher that spawns the game: the Java program, the classpath, the arguments and the

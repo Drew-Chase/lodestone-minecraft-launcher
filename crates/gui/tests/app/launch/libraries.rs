@@ -81,15 +81,36 @@ fn a_loader_library_without_a_declared_file_is_fetched_from_its_repository() {
 }
 
 #[test]
-fn a_loader_library_with_no_repository_must_already_be_on_disk() {
+fn a_library_with_no_repository_is_fetched_from_mojangs_host() {
+    // The profile of Forge 1.7.10 names launchwrapper with nothing but its coordinate.
     let plan = plan(
-        &manifest(r#"{"libraries":[{"name":"com.forge:installed:1.0"}]}"#),
+        &manifest(r#"{"libraries":[{"name":"net.minecraft:launchwrapper:1.12","serverreq":true}]}"#),
         Path::new(LIBS),
         WINDOWS,
     );
     assert_eq!(plan.items.len(), 1);
-    assert_eq!(plan.items[0].url, None);
+    assert_eq!(
+        plan.items[0].url.as_deref(),
+        Some("https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar")
+    );
+    assert_eq!(
+        plan.items[0].path,
+        Path::new("/libs/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar")
+    );
     assert_eq!(plan.classpath.len(), 1);
+}
+
+#[test]
+fn an_empty_repository_is_no_repository() {
+    let plan = plan(
+        &manifest(r#"{"libraries":[{"name":"org.ow2.asm:asm-all:5.0.3","url":""}]}"#),
+        Path::new(LIBS),
+        WINDOWS,
+    );
+    assert_eq!(
+        plan.items[0].url.as_deref(),
+        Some("https://libraries.minecraft.net/org/ow2/asm/asm-all/5.0.3/asm-all-5.0.3.jar")
+    );
 }
 
 #[test]

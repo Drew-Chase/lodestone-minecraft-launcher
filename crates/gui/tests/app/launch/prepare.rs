@@ -168,3 +168,25 @@ fn the_overlay_starts_the_game_through_mangohud_only_when_it_is_asked_for() {
     settings.mangohud = true;
     assert_eq!(launch_with(settings).wrapper(), crate::app::launch::mangohud::program());
 }
+
+#[test]
+fn every_forge_bootstrap_that_loads_minecraft_as_a_module_is_known() {
+    assert!(
+        is_module_bootstrap(Some("cpw.mods.bootstraplauncher.BootstrapLauncher")),
+        "Forge 1.17 to 1.20.1, NeoForge"
+    );
+    assert!(
+        is_module_bootstrap(Some("net.minecraftforge.bootstrap.BootstrapLauncher")),
+        "Forge 1.20.2"
+    );
+    assert!(
+        is_module_bootstrap(Some("net.minecraftforge.bootstrap.ForgeBootstrap")),
+        "Forge 1.20.3 on"
+    );
+    assert!(
+        !is_module_bootstrap(Some("net.minecraft.launchwrapper.Launch")),
+        "Forge up to 1.12.2 runs on the class path"
+    );
+    assert!(!is_module_bootstrap(Some("net.minecraft.client.main.Main")));
+    assert!(!is_module_bootstrap(None));
+}

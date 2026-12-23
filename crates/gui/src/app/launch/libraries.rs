@@ -115,15 +115,12 @@ fn item_for(library: &Library, classifier: Option<&str>, dir: &Path) -> Option<I
     })
 }
 
-/// The URL a library's `relative` path downloads from. A library with its own repository
-/// uses it. A Mojang library with none falls back to Mojang's host. A loader library with none
-/// has no URL, so it must already be on disk.
+/// The URL a library's `relative` path downloads from. A library with its own repository uses it, and one with none is
+/// on Mojang's host, as the game's own launcher takes it. The profiles of Forge for Minecraft 1.6 to 1.12.2 name
+/// launchwrapper, ASM and LZMA that way. A library a loader's installer writes names no repository either, but it is on
+/// disk by then, so it is never fetched.
 fn hosted(library: &Library, relative: &str) -> Option<String> {
-    let host = library
-        .url
-        .as_deref()
-        .filter(|url| !url.is_empty())
-        .or_else(|| library.downloads.as_ref().map(|_| LIBRARIES_HOST))?;
+    let host = library.url.as_deref().filter(|url| !url.is_empty()).unwrap_or(LIBRARIES_HOST);
     Some(format!("{}/{relative}", host.trim_end_matches('/')))
 }
 
