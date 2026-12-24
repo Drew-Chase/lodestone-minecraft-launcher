@@ -107,10 +107,10 @@ jobs:
             Lodestone-${{ needs.version.outputs.tag }}-windows-x64.zip
             Lodestone-${{ needs.version.outputs.tag }}-setup.exe
 
-  macos:
+  build-macos:
     name: macOS
     needs: version
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64]
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
       # The activity agent must be in every release build (see crates/gui/build.rs).
@@ -211,7 +211,7 @@ jobs:
 
   release:
     name: Assemble the release
-    needs: [version, windows, macos, linux]
+    needs: [version, windows, build-macos, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
