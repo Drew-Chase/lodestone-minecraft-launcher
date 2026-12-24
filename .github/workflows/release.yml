@@ -125,7 +125,7 @@ jobs:
         run: |
           rustup show
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      # No rust-cache here: it would delete the Mac's own cargo programs, rustup included, and its crates.io sign-in.
 
       - name: Check the CurseForge key
         run: |
