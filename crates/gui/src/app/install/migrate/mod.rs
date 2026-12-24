@@ -5,6 +5,7 @@
 //! mods are kept next, and only then does the instance change, under the update's journal. A stop before the journal leaves the
 //! instance as it was, one after it is rolled back, and a crash is settled by the next launch, exactly as a pack update's is.
 
+mod nearby;
 pub(crate) mod plan;
 pub(crate) mod range;
 pub(crate) mod scan;

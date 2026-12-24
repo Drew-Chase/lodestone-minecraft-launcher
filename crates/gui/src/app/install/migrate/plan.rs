@@ -32,7 +32,7 @@ pub enum Reason {
 pub enum Group {
     /// A release exists for the target.
     Ready,
-    /// No release was found, but the jar's own range covers the target.
+    /// No release is listed for the target, but a jar says it runs on it: the build it moves onto, or the installed one when it has none.
     Declares,
     /// Its platform has no release for the target.
     Blocked,
@@ -382,7 +382,7 @@ impl Scan {
 
 impl Found {
     /// Whether the mod needs `other`, by what its jar declares or by what the release it moves onto names.
-    fn requires(&self, other: &Found) -> bool {
+    pub(super) fn requires(&self, other: &Found) -> bool {
         let declared = other.file.id.as_deref().is_some_and(|id| {
             self.file
                 .dependencies

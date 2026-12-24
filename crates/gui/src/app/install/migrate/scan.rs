@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use lodestone_platforms::{ContentType, ContentVersion};
 use tracing::warn;
 
+use super::nearby;
 use super::plan::{Answers, CurseForgeAnswers, Found, Group, ModrinthAnswers, Reason, Release, Scan, classify, release_of, requirements};
 use crate::app::database::Database;
 use crate::app::discover::{MODRINTH, curseforge, details_of, versions_of};
@@ -19,7 +20,7 @@ use crate::app::pages::library::instance::Loader;
 use crate::app::shared_library::{JarHash, ModSource};
 
 /// How many dependencies are looked up at once.
-const LOOKUPS: usize = 6;
+pub(super) const LOOKUPS: usize = 6;
 
 /// The loaders whose releases run on `loader`, the instance's own first. Quilt also runs Fabric's.
 pub(crate) fn accepted_loaders(loader: Loader) -> Vec<String> {
@@ -71,7 +72,8 @@ pub(crate) async fn scan(db: Database, id: String, mods: PathBuf, target: Game) 
             .collect(),
         dependencies: Vec::new(),
     };
-    resolve_dependencies(&mut scan, &loaders, &minecraft).await;
+    nearby::offer(&mut scan.mods, &hashes, &loaders, &minecraft).await;
+    resolve_dependencies(&mut scan, &hashes, &loaders, &minecraft).await;
     Ok(scan)
 }
 
@@ -93,7 +95,7 @@ async fn ask_modrinth(hashes: &[String], loaders: &[String], minecraft: &str) ->
 
 /// The newest release of each project for the target. The instance's own loader is asked first, and a project with nothing for it is
 /// asked again for the other loader the instance runs.
-async fn ask_curseforge(projects: &[String], loaders: &[String], minecraft: &str) -> CurseForgeAnswers {
+pub(super) async fn ask_curseforge(projects: &[String], loaders: &[String], minecraft: &str) -> CurseForgeAnswers {
     if projects.is_empty() {
         return CurseForgeAnswers::Answered(HashMap::new());
     }
@@ -129,26 +131,65 @@ fn fits_any(release: &ContentVersion, loaders: &[String], minecraft: &str) -> bo
     release.loaders.iter().any(|loader| loaders.contains(loader)) && release.minecraft_versions.iter().any(|version| version == minecraft)
 }
 
-/// The answer to one dependency's look-up: its release, or its name when it has none for the target, or `None` when it could not be
-/// looked up.
-type Lookup = Option<Result<Release, String>>;
-
-/// Records `project` as the installed mod it is (see [`is_project`]). Answers whether an installed mod was found.
-fn claim(mods: &mut [Found], project: &(Source, String), name: &str, slug: Option<&str>) -> bool {
-    let held = mods.iter_mut().find(|found| is_project(&found.file, found.record.as_ref(), name, slug));
-    match held {
-        Some(found) => {
-            found.projects.push(project.clone());
-            true
-        }
-        None => false,
-    }
+/// The answer to one dependency's look-up.
+#[derive(Debug, Clone)]
+enum Lookup {
+    /// Its release for the target.
+    Found(Box<Release>),
+    /// It has none, and goes by this name.
+    Missing(String),
+    /// It never had a build for this loader. A jar made for several loaders lists what each of them needs, so this is another's.
+    OtherLoader,
+    /// It could not be looked up.
+    Failed,
 }
 
-/// Looks up the projects the new releases require and the instance does not have, and theirs in turn. A mod whose requirement has no
-/// release, or could not be looked up, goes to the user.
-async fn resolve_dependencies(scan: &mut Scan, loaders: &[String], minecraft: &str) {
-    let mut installed: HashSet<(Source, String)> = scan.mods.iter().flat_map(|found| found.projects.iter().cloned()).collect();
+/// Records `project` as the installed mod it is (see [`is_project`]), and answers whether there is one. A mod with nothing to move onto
+/// takes `release`, the one the look-up found: its own platform may have none where the project that requires it does.
+fn claim(
+    mods: &mut [Found],
+    project: &(Source, String),
+    name: &str,
+    slug: Option<&str>,
+    release: Option<&Release>,
+    hashes: &HashMap<String, String>,
+    minecraft: &str,
+) -> bool {
+    let held = mods
+        .iter()
+        .position(|found| found.projects.contains(project))
+        .or_else(|| mods.iter().position(|found| is_project(&found.file, found.record.as_ref(), name, slug)));
+    let Some(found) = held.and_then(|index| mods.get_mut(index)) else {
+        return false;
+    };
+    if !found.projects.contains(project) {
+        found.projects.push(project.clone());
+    }
+    if let Some(release) = release
+        && found.update.is_none()
+        && found.group != Group::Ready
+    {
+        let same = hashes
+            .get(&found.file.file_name)
+            .zip(release.file.sha1.as_ref())
+            .is_some_and(|(held, new)| held.eq_ignore_ascii_case(new));
+        let listed = release.version.minecraft_versions.iter().any(|version| version == minecraft);
+        found.group = if listed { Group::Ready } else { Group::Declares };
+        found.update = (!same).then(|| release.clone());
+    }
+    true
+}
+
+/// Looks up the projects the new releases require and the instance does not have ready, and theirs in turn. A mod whose requirement has
+/// no release, or could not be looked up, goes to the user.
+async fn resolve_dependencies(scan: &mut Scan, hashes: &HashMap<String, String>, loaders: &[String], minecraft: &str) {
+    // An installed mod that cannot move is looked up again as the project its dependents name.
+    let mut installed: HashSet<(Source, String)> = scan
+        .mods
+        .iter()
+        .filter(|found| !found.is_problem())
+        .flat_map(|found| found.projects.iter().cloned())
+        .collect();
     let mut answers: HashMap<(Source, String), Lookup> = HashMap::new();
     let mut wanted: Vec<(Source, String)> = scan
         .mods
@@ -175,48 +216,83 @@ async fn resolve_dependencies(scan: &mut Scan, loaders: &[String], minecraft: &s
             }
             while let Some(joined) = tasks.join_next().await {
                 let Ok((project, (name, slug, answer))) = joined else { continue };
-                if claim(&mut scan.mods, &project, &name, slug.as_deref()) {
+                let release = match &answer {
+                    Lookup::Found(release) => Some(&**release),
+                    _ => None,
+                };
+                next.extend(release.into_iter().flat_map(requirements));
+                if claim(&mut scan.mods, &project, &name, slug.as_deref(), release, hashes, minecraft) {
                     installed.insert(project);
-                    continue;
+                } else {
+                    answers.insert(project, answer);
                 }
-                if let Some(Ok(release)) = &answer {
-                    next.extend(requirements(release));
-                }
-                answers.insert(project, answer);
             }
         }
         // A look-up whose task was lost counts as failed, so the loop always ends.
         for project in wanted.into_iter().filter(|project| !installed.contains(project)) {
-            answers.entry(project).or_insert(None);
+            answers.entry(project).or_insert(Lookup::Failed);
         }
         wanted = next;
     }
-    for found in scan.mods.iter_mut().filter(|found| found.file.enabled) {
-        if let Some(reason) = found.update.as_ref().and_then(|release| unmet(release, &answers)) {
+    let reasons: Vec<Option<Reason>> = scan
+        .mods
+        .iter()
+        .map(|found| {
+            let checked = found.file.enabled && !found.is_problem();
+            checked.then(|| unmet(found, &scan.mods, &answers)).flatten()
+        })
+        .collect();
+    for (found, reason) in scan.mods.iter_mut().zip(reasons) {
+        if let Some(reason) = reason {
             found.group = Group::Undecided(reason);
         }
     }
-    scan.dependencies = answers.into_values().flatten().flatten().collect();
+    scan.dependencies = answers
+        .into_values()
+        .filter_map(|answer| match answer {
+            Lookup::Found(release) => Some(*release),
+            _ => None,
+        })
+        .collect();
     scan.dependencies.sort_by_key(|dependency| dependency.name.to_lowercase());
 }
 
-/// Why the requirements of `release`, followed to their end, cannot be met. `None` when they can.
-fn unmet(release: &Release, answers: &HashMap<(Source, String), Lookup>) -> Option<Reason> {
-    let mut seen = HashSet::new();
-    let mut queue = requirements(release);
-    while let Some(project) = queue.pop() {
-        if !seen.insert(project.clone()) {
+/// Why the requirements of `found`, followed to their end, cannot be met. `None` when they can. They run through the releases that would
+/// be added and through the installed mods, so a mod is not ready while one it needs has no release for the target.
+fn unmet(found: &Found, mods: &[Found], answers: &HashMap<(Source, String), Lookup>) -> Option<Reason> {
+    let mut seen_projects = HashSet::new();
+    let mut seen_mods = HashSet::from([found.file.file_name.as_str()]);
+    let mut projects: Vec<(Source, String)> = Vec::new();
+    let mut open = vec![found];
+    loop {
+        while let Some(found) = open.pop() {
+            projects.extend(found.update.iter().flat_map(requirements));
+            open.extend(
+                mods.iter()
+                    .filter(|other| other.file.enabled && found.requires(other))
+                    .filter(|other| seen_mods.insert(other.file.file_name.as_str())),
+            );
+            if found.group == Group::Blocked {
+                return Some(Reason::MissingDependency(found.file.name.clone()));
+            }
+        }
+        let project = projects.pop()?;
+        if !seen_projects.insert(project.clone()) {
             continue;
         }
-        // A project with no answer is one the instance already has.
         match answers.get(&project) {
-            Some(None) => return Some(Reason::LookupFailed),
-            Some(Some(Err(name))) => return Some(Reason::MissingDependency(name.clone())),
-            Some(Some(Ok(dependency))) => queue.extend(requirements(dependency)),
-            None => {}
+            Some(Lookup::Failed) => return Some(Reason::LookupFailed),
+            Some(Lookup::Missing(name)) => return Some(Reason::MissingDependency(name.clone())),
+            Some(Lookup::Found(dependency)) => projects.extend(requirements(dependency)),
+            Some(Lookup::OtherLoader) => {}
+            // A project with no answer is one the instance already has.
+            None => open.extend(
+                mods.iter()
+                    .filter(|other| other.file.enabled && other.projects.contains(&project))
+                    .filter(|other| seen_mods.insert(other.file.file_name.as_str())),
+            ),
         }
     }
-    None
 }
 
 /// Looks a project up, for its name, its slug and its release for the target.
@@ -226,20 +302,38 @@ async fn look_up(source: Source, project: &str, loaders: &[String], minecraft: &
         details_of(source, ContentType::Mod, project)
     );
     let (name, slug) = details.map_or_else(|_| (project.to_string(), None), |details| (details.name, details.slug));
-    let answer = match releases {
-        Ok(releases) => Some(
-            releases
-                .into_iter()
-                .find(|release| fits_any(release, loaders, minecraft))
-                .and_then(|version| release_of(source, project.to_string(), name.clone(), version))
-                .ok_or_else(|| name.clone()),
-        ),
+    let releases = match releases {
+        Ok(releases) => releases,
         Err(error) => {
             warn!("looking up the dependency {project} failed: {error}");
-            None
+            return (name, slug, Lookup::Failed);
         }
     };
+    let release_for = |minecraft: &str| {
+        releases
+            .iter()
+            .find(|release| fits_any(release, loaders, minecraft))
+            .and_then(|version| release_of(source, project.to_string(), name.clone(), version.clone()))
+    };
+    let mut release = release_for(minecraft);
+    if release.is_none()
+        && let Some(near) = nearby::earlier(minecraft).iter().find_map(|version| release_for(version))
+        && nearby::runs_on(&near, minecraft).await
+    {
+        release = Some(near);
+    }
+    let answer = match release {
+        Some(release) => Lookup::Found(Box::new(release)),
+        None if is_for_other_loader(&releases, loaders) => Lookup::OtherLoader,
+        None => Lookup::Missing(name.clone()),
+    };
     (name, slug, answer)
+}
+
+/// Whether a project has builds, and none of them for `loaders`.
+fn is_for_other_loader(releases: &[ContentVersion], loaders: &[String]) -> bool {
+    let built_for = |release: &ContentVersion| release.loaders.is_empty() || release.loaders.iter().any(|loader| loaders.contains(loader));
+    !releases.is_empty() && !releases.iter().any(built_for)
 }
 
 #[cfg(test)]

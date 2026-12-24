@@ -171,10 +171,10 @@ fn mod_row<'a>(state: &'a State, section: Section, found: &'a Found, narrow: boo
             (None, true) => Badge::new(lang::t("migrate.mods.current"), color::text_muted(), color::surface_bg3()).into(),
         },
         Section::Undecided | Section::Blocked | Section::Declares => {
-            let take = if found.update.is_some() {
-                lang::t("migrate.mods.update_anyway")
-            } else {
-                lang::t("migrate.mods.keep")
+            let take = match (&found.update, section) {
+                (Some(_), Section::Declares) => lang::t("migrate.mods.update"),
+                (Some(_), _) => lang::t("migrate.mods.update_anyway"),
+                (None, _) => lang::t("migrate.mods.keep"),
             };
             let file = found.file.file_name.clone();
             segmented(
