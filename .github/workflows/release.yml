@@ -51,7 +51,7 @@ jobs:
   windows:
     name: Windows
     needs: version
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
       # The activity agent must be in every release build (see crates/gui/build.rs).
@@ -90,9 +90,10 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
+          # The NSIS installer does not put its folder on PATH.
+          $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis --yes --no-progress
-            $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
           }
           $out = Join-Path $env:GITHUB_WORKSPACE "Lodestone-$env:TAG-setup.exe"
           $bin = Join-Path $env:GITHUB_WORKSPACE "target\release"
@@ -169,14 +170,27 @@ jobs:
   linux:
     name: Linux
     needs: version
-    # The oldest Ubuntu image on offer keeps the binary runnable on older glibc versions.
-    runs-on: ubuntu-22.04
+    # The runner is a rolling-release machine with a new glibc. Building in Ubuntu 22.04 keeps the binary runnable on older ones.
+    runs-on: [self-hosted, Linux, X64]
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
       # The activity agent must be in every release build (see crates/gui/build.rs).
       LODESTONE_REQUIRE_AGENT: "1"
       TAG: ${{ needs.version.outputs.tag }}
     steps:
+      # The bare image has no compiler, git or rustup. They go in before the checkout, which needs git.
+      - name: Install the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
         run: rustup show

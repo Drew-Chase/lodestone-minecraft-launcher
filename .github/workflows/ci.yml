@@ -2,16 +2,22 @@ name: CI
 
 # Formatting, lints and tests for every push and pull request. The release workflow builds the shipped files; this one
 # checks the code that they are built from, on the three desktop systems.
+#
+# Every job runs on a self-hosted runner, one job at a time on each. The Linux ones run in a container for a known
+# Ubuntu, not for safety: the runner gives a job container its Docker socket. Read a fork's changes, its workflows included,
+# before approving its run. The repository asks for that approval for every outside contributor.
 
 on:
+  # Branches only: a release tag names a commit its branch has already checked, and a second run would hold up the release build.
   push:
+    branches: ["**"]
   pull_request:
 
 permissions:
   contents: read
 
-# A newer push to the same branch replaces the run in progress. macOS runners are often short of capacity (a job waits up
-# to 15 minutes for one and is cancelled as "not acquired by Runner"), so superseded runs should not hold places in that queue.
+# A newer push to the same branch replaces the run in progress. Each self-hosted runner takes
+# one job at a time, so superseded runs should not hold it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -22,9 +28,22 @@ env:
 jobs:
   lint:
     name: Format and lint
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     steps:
+      # The bare image has no compiler, git or rustup. They go in before the checkout, which needs git.
+      - name: Install the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
       # `rustup show` installs the toolchain that rust-toolchain.toml names, with its rustfmt and clippy.
       - name: Install the toolchain
@@ -37,14 +56,35 @@ jobs:
 
   test:
     name: Test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    # Empty for macOS and Windows, which then run on the machine itself.
+    container: ${{ matrix.container }}
     # A cold build and the whole workspace's tests, with room for a slow runner.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: Linux
+            runner: [self-hosted, Linux, X64]
+            container: ubuntu:22.04
+          - os: macOS
+            runner: [self-hosted, macOS, ARM64]
+            container: ""
+          - os: Windows
+            runner: [self-hosted, Windows, X64]
+            container: ""
     steps:
+      # The bare image has no compiler, git or rustup. They go in before the checkout, which needs git.
+      - name: Install the build tools
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git build-essential pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
       - name: Install the toolchain
         run: rustup show
@@ -54,7 +94,8 @@ jobs:
 
   agent:
     name: Activity agent on Java ${{ matrix.java }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    container: ubuntu:22.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
