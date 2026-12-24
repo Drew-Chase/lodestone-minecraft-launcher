@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::error::LoaderError;
 use crate::meta::{ModDependency, ModDependencyKind, ModInfo};
 
+pub(crate) mod fabric;
 pub(crate) mod icon;
 pub(crate) mod quilt;
 
@@ -41,6 +42,13 @@ struct MetadataFallbacks {
 /// Extracts metadata from one jar. The detected format wins: `ModInfo.loader`
 /// reports what was actually found, never the requested kind.
 pub(crate) fn extract(jar: &Path) -> Result<ModInfo, LoaderError> {
+    match extract_strict(jar) {
+        Err(error @ LoaderError::ModParse { .. }) => fabric::extract_lenient(jar).ok_or(error),
+        read => read,
+    }
+}
+
+fn extract_strict(jar: &Path) -> Result<ModInfo, LoaderError> {
     let metadata = modcrawl::read_metadata(jar).map_err(|error| match error {
         modcrawl::Error::UnsupportedMetadata(_) => LoaderError::ModMetadataMissing { path: jar.to_path_buf() },
         other => LoaderError::ModParse {

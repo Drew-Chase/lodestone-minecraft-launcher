@@ -314,3 +314,28 @@ fn a_jar_with_no_icon_or_a_missing_icon_file_has_none() {
     assert_eq!(mod_icon(&missing), None);
     assert_eq!(mod_icon("/nonexistent/mod.jar"), None);
 }
+
+#[test]
+fn a_fabric_mod_json_that_strict_json_refuses_still_declares_its_mod() {
+    let path = jar(
+        "fabric-lenient",
+        &[(
+            "fabric.mod.json",
+            "{ \"schemaVersion\": 1, \"id\": \"bettergrass\", \"version\": \"1.8.8\", \"name\": \"BetterGrassify\",\n\
+             \"description\": \"First line\nsecond line\", \"authors\": [\"A\"],\n\
+             \"depends\": { \"minecraft\": \">=26.3\", \"sodium\": [\">=0.9\", \"0.8.x\"] } }",
+        )],
+    );
+    let info = Loader::<Fabric>::new().extract_mod_info(&path).expect("Fabric Loader runs this mod");
+    assert_eq!(
+        (info.loader, info.id.as_str(), info.version.as_deref()),
+        ("fabric", "bettergrass", Some("1.8.8"))
+    );
+    let range = |id: &str| {
+        let found = info.dependencies.iter().find(|dependency| dependency.id == id).expect("declared");
+        assert_eq!(found.kind, lodestone_loaders::ModDependencyKind::Required);
+        found.version_range.clone()
+    };
+    assert_eq!(range("minecraft").as_deref(), Some(">=26.3"));
+    assert_eq!(range("sodium").as_deref(), Some(">=0.9 || 0.8.x"));
+}

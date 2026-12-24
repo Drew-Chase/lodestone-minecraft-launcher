@@ -8,6 +8,8 @@ use std::path::Path;
 use serde_json::Value;
 use zipcrawl::ZipManager;
 
+use super::fabric::parse_lenient;
+
 /// The largest icon read, in bytes. A mod's icon is a small square picture.
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -35,7 +37,7 @@ fn declared_path(archive: &mut ZipManager) -> Option<String> {
 /// A JSON metadata file, or `None` when it is missing or does not parse.
 fn json(archive: &mut ZipManager, name: &str) -> Option<Value> {
     let text = archive.read_to_string(name).ok()?;
-    serde_json::from_str(&text).ok()
+    parse_lenient(&text)
 }
 
 /// The `logoFile` a `mods.toml` names. It sits at the top level, but a file that only names it on its `[[mods]]` entry
