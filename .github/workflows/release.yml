@@ -51,7 +51,7 @@ jobs:
   windows:
     name: Windows
     needs: version
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: windows-latest
     env:
       LODESTONE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
       # The activity agent must be in every release build (see crates/gui/build.rs).
@@ -90,10 +90,9 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
-          # The NSIS installer does not put its folder on PATH.
-          $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis --yes --no-progress
+            $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
           }
           $out = Join-Path $env:GITHUB_WORKSPACE "Lodestone-$env:TAG-setup.exe"
           $bin = Join-Path $env:GITHUB_WORKSPACE "target\release"

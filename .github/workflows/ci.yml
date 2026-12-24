@@ -3,7 +3,7 @@ name: CI
 # Formatting, lints and tests for every push and pull request. The release workflow builds the shipped files; this one
 # checks the code that they are built from, on the three desktop systems.
 #
-# Every job runs on a self-hosted runner, one job at a time on each. The Linux ones run in a container for a known
+# Linux and macOS jobs run on self-hosted runners, one job at a time on each; Windows uses GitHub's. The Linux ones run in a container for a known
 # Ubuntu, not for safety: the runner gives a job container its Docker socket. Read a fork's changes, its workflows included,
 # before approving its run. The repository asks for that approval for every outside contributor.
 
@@ -72,7 +72,7 @@ jobs:
             runner: [self-hosted, macOS, ARM64]
             container: ""
           - os: Windows
-            runner: [self-hosted, Windows, X64]
+            runner: windows-latest
             container: ""
     steps:
       # The bare image has no compiler, git or rustup. They go in before the checkout, which needs git.

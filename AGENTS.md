@@ -21,7 +21,7 @@ Each language stays in its own tree, and the launcher's Rust crates never depend
 Target platforms: **Windows, macOS, and Linux** (desktop only). This project does **not** target Android or iOS — do not factor mobile into analysis, recommendations, or dependency choices.
 
 Build & tooling: tasks are orchestrated through a **`justfile`** (run recipes with
-`just <recipe>`), which run cargo, Gradle and the GitHub CLI directly on the host. Release files are built on each OS by `.github/workflows/release.yml` (or `just package` and `just dist` on that OS); nothing else builds in Docker, but the workflow's Linux job runs in an `ubuntu:22.04` container on a self-hosted CachyOS runner, so the binary still starts on older glibc versions. The macOS and Windows jobs run directly on self-hosted machines, which must already have the build tools (Windows: rustup, the Visual Studio C++ build tools, Git with its Bash on `PATH`, PowerShell 7 and NSIS). `ci.yml` uses the same three runners. Prefer `just` recipes over ad-hoc commands. Formatting is enforced via `rustfmt.toml`.
+`just <recipe>`), which run cargo, Gradle and the GitHub CLI directly on the host. Release files are built on each OS by `.github/workflows/release.yml` (or `just package` and `just dist` on that OS); nothing else builds in Docker, but the workflow's Linux job runs in an `ubuntu:22.04` container on a self-hosted CachyOS runner, so the binary still starts on older glibc versions. The macOS job runs directly on a self-hosted Mac, and the Windows job on GitHub's `windows-latest`. `ci.yml` uses the same runners. Prefer `just` recipes over ad-hoc commands. Formatting is enforced via `rustfmt.toml`.
 
 Notes for iced:
 
